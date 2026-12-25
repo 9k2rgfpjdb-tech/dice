@@ -99,6 +99,10 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 #results,#history{gap:16px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
 .bar h1{font-size:28px}
+.title{flex:1;min-width:0}
+.title input{width:100%;height:44px;padding:0;border:0;border-bottom:2px dashed var(--felt-line);border-radius:0;background:none;font-size:25px;-webkit-user-select:text;user-select:text}
+.title input::placeholder{color:#8fae9d}
+.sheet .why{margin-top:6px;color:var(--ink-soft)}
 .sheet{flex:none;background:var(--ivory);color:var(--ink);border-radius:6px;padding:20px 16px;box-shadow:0 8px 18px #0006}
 .sheet h2{font-size:23px;text-wrap:balance}
 .facts{display:grid;grid-template-columns:repeat(3,1fr);margin:16px 0 14px;padding:12px 0;border:solid #d9c79c;border-width:1.5px 0}
@@ -123,7 +127,7 @@ th:first-child,td:first-child{text-align:left;max-width:140px;overflow:hidden;te
 /* History */
 .past{flex:none;display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:14px 16px;border-radius:6px;background:var(--ivory);color:var(--ink);box-shadow:0 4px 10px #0004}
 .past svg{flex:none;width:84px;height:44px}
-.past div{min-width:0}.past .num{font-size:19px}.past p{font-size:15px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.past div{min-width:0}.past .num{font-size:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.past p{font-size:15px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 dialog{margin:auto;width:min(340px,calc(100% - 40px));border:0;border-radius:18px;padding:24px;background:var(--ivory);color:var(--ink)}
 dialog::backdrop{background:#0b1f18b3}
@@ -142,6 +146,10 @@ dialog .quiet:active{background:#e6d7b0}
     <h2>How many dice?</h2>
     <div class="dice" id="dice"></div>
     <p class="hint" id="dicehint"></p>
+  </div>
+  <div>
+    <h2>What are you playing?</h2>
+    <div class="addrow"><input id="gname" maxlength="24" placeholder="Game name (optional)" aria-label="Game name" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
   </div>
   <div>
     <h2>Who is rolling?</h2>
@@ -171,7 +179,7 @@ dialog .quiet:active{background:#e6d7b0}
 </section>
 
 <section class="screen scroll" id="results">
-  <div class="bar"><h1 id="rtitle">Results</h1><button class="quiet" id="rback">Past games</button></div>
+  <div class="bar"><div class="title"><input class="num" id="rname" maxlength="24" placeholder="Name this game" aria-label="Game name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><div class="sub" id="rtitle"></div></div><button class="quiet" id="rback">Past games</button></div>
   <div class="sheet" id="sheet"></div>
   <div class="acts">
     <button class="main" id="share">Share image</button>
@@ -224,6 +232,28 @@ function headline(s) {
   return `${top.t} came up ${plural(top.got, 'time')}, about ${Math.abs(d)} ${d > 0 ? 'more' : 'fewer'} than expected`;
 }
 
+// How unusual is this set of rolls? Compare its distance from the odds (G statistic) with
+// thousands of simulated games of the same length. Seeded, so a game always gets the same answer.
+const LEVELS = [[.7, 'very fair', '#1f6b4a'], [.2, 'fair', '#1f6b4a'], [.05, 'slightly unfair', '#8f5500'], [.01, 'unfair', '#b5402b'], [-1, 'very unfair', '#8e1b1b']];
+function fairness(s, dice) {
+  if (s.n < 10) return { word: 'too short to judge', color: '#6d5640', why: 'It takes at least 10 rolls to tell.' };
+  const k = s.rows.length, e = s.rows.map(r => r.exp), log = Array.from({ length: s.n + 1 }, (_, i) => i ? i * Math.log(i) : 0), le = e.map(Math.log);
+  const G = c => { let g = 0; for (let i = 0; i < k; i++) g += log[c[i]] - c[i] * le[i]; return g; };
+  const real = G(s.rows.map(r => r.got)) - 1e-9, sims = s.n > 400 ? 1500 : 4000, c = new Uint32Array(k);
+  let seed = 20261225, hits = 0;
+  const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (let j = 0; j < sims; j++) {
+    c.fill(0);
+    for (let i = 0; i < s.n; i++) { let t = 0; for (let d = 0; d < dice; d++) t += rnd() * 6 | 0; c[t]++; }
+    if (G(c) >= real) hits++;
+  }
+  const p = (hits + 1) / (sims + 1), [, word, color] = LEVELS.find(l => p >= l[0]);
+  const why = p >= .95 ? 'Almost every game with fair dice is more uneven than this.' : p >= .2 ? `${Math.round(p * 100)}% of games with fair dice are at least this uneven.`
+    : p < .002 ? 'Fewer than 1 in 500 games with fair dice are this uneven.' : `Only about 1 in ${Math.round(1 / p)} games with fair dice is this uneven.`;
+  return { p, word, color, why };
+}
+const subject = g => who < 0 ? 'This game was' : `${g.players[who]}’s dice were`;
+
 /* ---------- Dice faces ---------- */
 const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
 const face = n => `<svg viewBox="0 0 60 60" aria-hidden="true">${PIPS[n].map(k => `<circle cx="${15 + (k - 1) % 3 * 15}" cy="${15 + Math.floor((k - 1) / 3) * 15}" r="5.4"/>`).join('')}</svg>`;
@@ -273,10 +303,12 @@ function addName() {
 }
 $('addform').onsubmit = e => { e.preventDefault(); addName(); };
 $('start').onclick = () => {
-  addName(); $('pname').blur();
-  game = { id: Date.now(), dice: setup.dice, players: [...setup.players], rolls: [], turn: 0, start: Date.now(), pausedMs: 0, pausedAt: 0, end: 0 };
+  addName(); $('pname').blur(); $('gname').blur();
+  game = { id: Date.now(), name: $('gname').value.trim(), dice: setup.dice, players: [...setup.players], rolls: [], turn: 0, start: Date.now(), pausedMs: 0, pausedAt: 0, end: 0 };
+  $('gname').value = '';
   save('game', game); openGame();
 };
+$('gname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('tohistory').onclick = openHistory;
 function openSetup() { drawSetup(); show('setup'); }
 
@@ -302,7 +334,7 @@ function drawGame() {
     b.querySelector('small').textContent = k ? '×' + k : '\u00a0';
     b.setAttribute('aria-label', `Rolled ${b.dataset.t}, ${plural(k, 'time')} so far`);
   });
-  $('count').textContent = plural(game.rolls.length, 'roll');
+  $('count').textContent = (game.name ? game.name + ', ' : '') + plural(game.rolls.length, 'roll');
   $('turns').hidden = !game.players.length; $('turns').style.display = game.players.length ? '' : 'none';
   $('turns').innerHTML = game.players.map((p, i) => `<button data-i="${i}" aria-pressed="${i === game.turn}">${esc(p)}</button>`).join('');
   const on = $('turns').querySelector('[aria-pressed=true]');
@@ -369,10 +401,11 @@ const fmtDate = g => new Date(g.start).toLocaleDateString(undefined, { day: 'num
 const diceWord = g => g.dice === 1 ? '1 die' : g.dice + ' dice';
 function openResults(g) { shown = g; who = -1; drawResults(); show('results'); }
 function drawResults() {
-  const g = shown, s = stats(g, who);
-  $('rtitle').textContent = fmtDate(g);
+  const g = shown, s = stats(g, who), f = s.fair = fairness(s, g.dice);
+  $('rtitle').textContent = fmtDate(g); $('rname').value = g.name || '';
   $('sheet').innerHTML = `
-    <h2>${headline(s)}</h2>
+    <h2>${esc(subject(g))} <span style="color:${f.color}">${f.word}</span></h2>
+    <p class="why">${f.why} ${headline(s)}.</p>
     <div class="facts"><div><div class="num">${hms(elapsed(g))}</div><div>game time</div></div><div><div class="num">${s.n}</div><div>${s.n === 1 ? 'roll' : 'rolls'}, ${diceWord(g)}</div></div><div><div class="num">${s.n ? s.avg.toFixed(1) : '–'}</div><div>average (odds ${(3.5 * g.dice).toFixed(1)})</div></div></div>
     ${g.players.length ? `<div class="who">${['Everyone', ...g.players].map((p, i) => `<button data-w="${i - 1}" aria-pressed="${i - 1 === who}">${esc(p)}</button>`).join('')}</div>` : ''}
     <div class="legend"><span><i></i>Rolled</span><span><i class="l"></i>Expected</span></div>
@@ -394,6 +427,9 @@ function pick(i) {
   $('sheet').querySelectorAll('rect[data-i]').forEach((x, k) => x.setAttribute('fill', k === i ? '#33200f1c' : 'transparent'));
   $('read').textContent = `${r.t}: rolled ${plural(r.got, 'time')}, expected ${r.exp.toFixed(1)}`;
 }
+$('rname').oninput = e => { shown.name = e.target.value.trim(); save('games', games); };
+$('rname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+$('rname').onchange = () => { const s = stats(shown, who); s.fair = fairness(s, shown.dice); makeImage(shown, s); };
 $('rback').onclick = openHistory;
 $('again').onclick = openSetup;
 $('del').onclick = () => ask('Delete this game?', 'Its rolls and results will be gone for good.', 'Delete game', 'Keep it', () => {
@@ -411,10 +447,14 @@ async function makeImage(g, s) {
   x.fillStyle = '#1b4636'; x.fillRect(0, 0, W, H);
   x.save(); x.shadowColor = '#0007'; x.shadowBlur = 40; x.shadowOffsetY = 14; x.fillStyle = '#f5ead0'; x.beginPath(); x.roundRect(50, 50, W - 100, H - 100, 16); x.fill(); x.restore();
   const ink = '#33200f', soft = '#6d5640';
-  x.font = '62px Bree'; const lines = ['']; headline(s).split(' ').forEach(w => { const l = lines[lines.length - 1]; if (l && x.measureText(l + ' ' + w).width > 860) lines.push(w); else lines[lines.length - 1] = (l ? l + ' ' : '') + w; });
-  lines.forEach((l, i) => txt(l, 110, 155 + i * 72, '62px Bree', ink));
-  let y = 155 + lines.length * 72;
-  txt((who >= 0 ? g.players[who] + ', ' : '') + fmtDate(g), 110, y, '36px Cabin', soft);
+  const lead = subject(g) + ' ', f = s.fair; let fs = 66;
+  do { x.font = `${fs}px Bree`; } while (x.measureText(lead + f.word).width > 860 && (fs -= 2));
+  const lw = x.measureText(lead).width;
+  txt(lead, 110, 160, `${fs}px Bree`, ink); txt(f.word, 110 + lw, 160, `${fs}px Bree`, f.color);
+  x.font = '38px Cabin'; const lines = ['']; headline(s).split(' ').forEach(w => { const l = lines[lines.length - 1]; if (l && x.measureText(l + ' ' + w).width > 860) lines.push(w); else lines[lines.length - 1] = (l ? l + ' ' : '') + w; });
+  lines.forEach((l, i) => txt(l, 110, 225 + i * 50, '38px Cabin', ink));
+  let y = 225 + lines.length * 50 + 6;
+  txt((g.name ? g.name + ', ' : '') + fmtDate(g), 110, y, '36px Cabin', soft);
   y += 95;
   [[hms(elapsed(g)), 'game time'], [String(s.n), (s.n === 1 ? 'roll' : 'rolls') + ', ' + diceWord(g)], [s.n ? s.avg.toFixed(1) : '–', 'average roll']].forEach(([a, b], i) => { txt(a, 110 + i * 300, y, '60px Bree', ink); txt(b, 110 + i * 300, y + 46, '32px Cabin', soft); });
   y += 125;
@@ -438,7 +478,7 @@ function openHistory() {
   $('list').innerHTML = games.map((g, i) => {
     const s = stats(g), mx = Math.max(...s.rows.map(r => r.got)), w = 84 / s.rows.length;
     return `<button class="past" data-i="${i}"><svg viewBox="0 0 84 44" aria-hidden="true">${s.rows.map((r, k) => `<rect x="${k * w}" width="${w * .75}" y="${44 - 42 * r.got / mx}" height="${42 * r.got / mx}" fill="#b8742a"/>`).join('')}</svg>
-      <div><div class="num">${fmtDate(g)}</div><p>${diceWord(g)}, ${plural(s.n, 'roll')}, ${hms(elapsed(g))}</p>${g.players.length ? `<p>${g.players.map(esc).join(', ')}</p>` : ''}</div></button>`;
+      <div><div class="num">${g.name ? esc(g.name) : fmtDate(g)}</div><p>${g.name ? fmtDate(g) + ', ' : ''}${diceWord(g)}, ${plural(s.n, 'roll')}, ${hms(elapsed(g))}</p>${g.players.length ? `<p>${g.players.map(esc).join(', ')}</p>` : ''}</div></button>`;
   }).join('') || '<p class="hint">Finished games will show up here.</p>';
   show('history');
 }
@@ -447,7 +487,12 @@ $('hback').onclick = openSetup;
 
 /* ---------- Go ---------- */
 game ? openGame() : openSetup();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  // When a new version arrives, switch to it at once, unless someone is mid-game or typing.
+  const had = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !game && $('setup').classList.contains('on') && !$('gname').value && !$('pname').value) location.reload(); });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 </script>
 </body>
 </html>
