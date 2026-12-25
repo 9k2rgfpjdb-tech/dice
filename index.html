@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dice Tracker</title>
+<meta name="description" content="Count every dice roll and compare it with the odds.">
+<meta name="theme-color" content="#1b4636">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dice Tracker">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+@font-face{font-family:Bree;src:url(bree.woff2) format("woff2");font-display:block}
+@font-face{font-family:Cabin;src:url(cabin.woff2) format("woff2");font-weight:400 700;font-display:block}
+:root{
+  --felt:#1b4636; --felt-deep:#12332a; --felt-line:#3b6b58; --on-felt:#f5ead0; --on-felt-soft:#b9cfc0;
+  --ivory:#f5ead0; --ivory-edge:#c9b483; --ink:#33200f; --ink-soft:#6d5640;
+  --wood:#7a4a28; --wood-dark:#4b2b16; --brass:#e0a93f; --brass-edge:#9c6d1c; --red:#b5402b;
+  --bar:#b8742a; --line:#1b5a43;
+}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html{height:100%;background:var(--felt)}
+body{height:100%;color:var(--on-felt);font:400 17px/1.4 Cabin,system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-text-size-adjust:100%;overflow:hidden;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 .1 0 0 0 0 .06 0 0 0 .5 -.12'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),var(--felt)}
+h1,h2,.num{font-family:Bree,Georgia,serif;font-weight:400;line-height:1.15}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.screen{display:none;height:100%;max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 14px)}
+.screen.on{display:flex;flex-direction:column}
+.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch}
+
+.main{display:block;width:100%;min-height:58px;border-radius:14px;background:var(--brass);color:var(--ink);font:400 21px Bree,Georgia,serif;box-shadow:0 4px 0 var(--brass-edge)}
+.main:active{transform:translateY(3px);box-shadow:0 1px 0 var(--brass-edge)}
+.quiet{min-height:48px;padding:0 16px;border-radius:12px;border:1.5px solid var(--felt-line);font-weight:600}
+.quiet:active{background:var(--felt-deep)}
+.quiet:disabled{opacity:.4}
+.danger{background:var(--red);color:#fff;box-shadow:0 4px 0 #742416}
+.danger:active{box-shadow:0 1px 0 #742416}
+
+/* Setup */
+#setup{gap:26px}
+#setup h1{font-size:34px}
+#setup h2{font-size:21px;margin-bottom:10px}
+.dice{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.die{aspect-ratio:1;padding:0;border-radius:22%;border:2px dashed var(--felt-line)}
+.die svg{display:block;width:100%;opacity:.3}
+.die circle{fill:var(--on-felt-soft)}
+.die.lit{border:0;background:var(--ivory);box-shadow:0 4px 0 var(--ivory-edge),0 8px 12px #0005}
+.die.lit svg{opacity:1}.die.lit circle{fill:var(--ink)}
+.hint{color:var(--on-felt-soft);margin-top:14px}
+.addrow{display:flex;gap:8px}
+.addrow input{flex:1;min-width:0;height:48px;padding:0 14px;border-radius:12px;border:1.5px solid var(--felt-line);background:var(--felt-deep);-webkit-user-select:text;user-select:text}
+.addrow input::placeholder{color:#8fae9d}
+.names{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.names button{min-height:44px;padding:0 12px 0 14px;border-radius:10px;background:var(--ivory);color:var(--ink);font-weight:600}
+.names span{margin-left:8px;color:var(--ink-soft)}
+.push{margin-top:auto;display:grid;gap:14px}
+
+/* Game */
+#game{gap:12px}
+#game>*{flex-shrink:0}
+#end{min-height:52px;font:400 19px Bree,Georgia,serif}
+.top{display:flex;align-items:center;justify-content:space-between}
+.clock{font-size:42px;display:flex;line-height:1}
+.clock i{font-style:normal;width:.6em;text-align:center}.clock i.c{width:.3em}
+.sub{color:var(--on-felt-soft);font-size:15px;margin-top:3px}
+.turns{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}
+.turns::-webkit-scrollbar{display:none}
+.turns button{flex:none;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--felt-line);font-weight:600}
+.turns button[aria-pressed=true]{background:var(--ivory);color:var(--ink);border-color:var(--ivory)}
+.tray{position:relative;flex:1 0 auto;display:flex;flex-direction:column;gap:9px;padding:13px;border-radius:20px;
+  background:repeating-linear-gradient(92deg,#0000 0 7px,#0001 7px 8px,#0000 8px 19px,#fff1 19px 20px),linear-gradient(170deg,#8b5832,var(--wood) 45%,#633a1e);
+  box-shadow:inset 0 0 0 3px #a56c3f66,inset 0 0 22px #0006,0 6px 16px #0006}
+.row{flex:1 0 42px;min-height:42px;display:flex;gap:8px}
+.tile{position:relative;flex:1;min-width:0;padding:0 0 4px;border-radius:12px;background:var(--ivory);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 4px 0 var(--ivory-edge),0 6px 8px #0006;transition:transform .06s,box-shadow .06s}
+.tile:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ivory-edge)}
+.tile b{font:400 var(--fs,38px)/1 Bree,Georgia,serif}
+.tile small{position:absolute;top:calc(50% + var(--fs,38px)*.5 + 1px);font-size:14px;line-height:1.1;color:var(--ink-soft);font-weight:600}
+.tile[data-n='1'] small{top:auto;bottom:10px;font-size:16px}
+.dense .tile small{top:4px;right:6px;font-size:13px}
+.tile svg{position:absolute;inset:21% 15%;width:70%;height:58%}
+.tile svg circle{fill:var(--ink)}
+.tile.hit{animation:hit .45s}
+@keyframes hit{0%{background:var(--brass)}100%{background:var(--ivory)}}
+.veil{position:absolute;inset:0;border-radius:20px;background:#12332aee;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px}
+.paused .veil{display:flex}
+.veil h2{font-size:32px}
+.recent{display:flex;align-items:center;gap:10px;min-height:48px}
+.recent p{flex:1;min-width:0;white-space:nowrap;overflow:hidden;color:var(--on-felt-soft)}
+.recent p b{font:400 24px Bree,Georgia,serif;color:var(--on-felt);margin-right:10px}
+.recent p span{margin-right:10px;font-size:18px}
+
+/* Results */
+#results,#history{gap:16px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
+.bar h1{font-size:28px}
+.sheet{flex:none;background:var(--ivory);color:var(--ink);border-radius:6px;padding:20px 16px;box-shadow:0 8px 18px #0006}
+.sheet h2{font-size:23px;text-wrap:balance}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);margin:16px 0 14px;padding:12px 0;border:solid #d9c79c;border-width:1.5px 0}
+.facts .num{font-size:24px}.facts div div+div{font-size:14px;color:var(--ink-soft)}
+.who{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px}
+.who button{flex:none;min-height:44px;padding:0 14px;border-radius:10px;font-weight:600;border:1.5px solid #cdb98c}
+.who button[aria-pressed=true]{background:var(--ink);color:var(--ivory);border-color:var(--ink)}
+.legend{display:flex;gap:18px;font-size:15px;margin-bottom:4px}
+.legend span{display:flex;align-items:center;gap:7px}
+.legend i{width:14px;height:14px;border-radius:3px;background:var(--bar)}.legend i.l{height:3px;width:20px;background:var(--line)}
+.chart{display:block;width:100%;height:auto;touch-action:pan-y}
+.chart text{font:400 12px Cabin,sans-serif;fill:var(--ink-soft)}.chart .x{font-size:13px;fill:var(--ink)}
+.read{min-height:24px;text-align:center;font-size:15px;color:var(--ink-soft)}
+table{width:100%;border-collapse:collapse;font-size:16px;font-variant-numeric:tabular-nums}
+caption{text-align:left;font:400 20px Bree,Georgia,serif;padding:22px 0 6px}
+th{font-weight:600;font-size:14px;color:var(--ink-soft)}
+th,td{padding:7px 4px;text-align:right;border-bottom:1px solid #e0d0a8}
+th:first-child,td:first-child{text-align:left;max-width:140px;overflow:hidden;text-overflow:ellipsis}
+.acts{flex:none;display:grid;gap:16px;padding-bottom:6px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+/* History */
+.past{flex:none;display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:14px 16px;border-radius:6px;background:var(--ivory);color:var(--ink);box-shadow:0 4px 10px #0004}
+.past svg{flex:none;width:84px;height:44px}
+.past div{min-width:0}.past .num{font-size:19px}.past p{font-size:15px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+dialog{margin:auto;width:min(340px,calc(100% - 40px));border:0;border-radius:18px;padding:24px;background:var(--ivory);color:var(--ink)}
+dialog::backdrop{background:#0b1f18b3}
+dialog h2{font-size:25px;margin-bottom:6px}
+dialog p{color:var(--ink-soft);margin-bottom:20px}
+dialog .quiet{width:100%;margin-top:14px;border-color:#cdb98c}
+dialog .quiet:active{background:#e6d7b0}
+@media (max-height:700px){#setup{gap:18px}.tray{gap:7px;padding:10px}.clock{font-size:36px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<section class="screen scroll" id="setup">
+  <h1>Dice Tracker</h1>
+  <div>
+    <h2>How many dice?</h2>
+    <div class="dice" id="dice"></div>
+    <p class="hint" id="dicehint"></p>
+  </div>
+  <div>
+    <h2>Who is rolling?</h2>
+    <form class="addrow" id="addform">
+      <input id="pname" maxlength="14" placeholder="Player name (optional)" aria-label="Player name" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+      <button class="quiet">Add</button>
+    </form>
+    <div class="names" id="names"></div>
+  </div>
+  <div class="push">
+    <button class="main" id="start">Start game</button>
+    <button class="quiet" id="tohistory">Past games</button>
+  </div>
+</section>
+
+<section class="screen scroll" id="game">
+  <div class="top">
+    <div><div class="clock num" id="clock" role="timer"></div><div class="sub" id="count"></div></div>
+    <button class="quiet" id="pause">Pause</button>
+  </div>
+  <div class="turns" id="turns"></div>
+  <div class="tray"><div id="tiles" style="display:contents"></div>
+    <div class="veil"><h2>Game paused</h2><button class="main" id="resume">Resume</button></div>
+  </div>
+  <div class="recent"><p id="recent" aria-live="polite"></p><button class="quiet" id="undo">Undo</button></div>
+  <button class="quiet" id="end">End game</button>
+</section>
+
+<section class="screen scroll" id="results">
+  <div class="bar"><h1 id="rtitle">Results</h1><button class="quiet" id="rback">Past games</button></div>
+  <div class="sheet" id="sheet"></div>
+  <div class="acts">
+    <button class="main" id="share">Share image</button>
+    <div class="pair"><button class="quiet" id="again">New game</button><button class="quiet" id="del">Delete game</button></div>
+  </div>
+</section>
+
+<section class="screen scroll" id="history">
+  <div class="bar"><h1>Past games</h1><button class="quiet" id="hback">New game</button></div>
+  <div id="list" style="display:contents"></div>
+</section>
+
+<dialog id="ask"><h2 id="askh"></h2><p id="askp"></p><button class="main" id="asky"></button><button class="quiet" id="askn"></button></dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem('dt.' + k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem('dt.' + k, JSON.stringify(v)); } catch {} };
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+
+/* ---------- Odds and stats ---------- */
+// Exact chance of every total for n six-sided dice; index = total.
+function odds(n) {
+  let p = [1];
+  for (let d = 0; d < n; d++) {
+    const q = Array(p.length + 6).fill(0);
+    p.forEach((v, i) => { for (let f = 1; f <= 6; f++) q[i + f] += v / 6; });
+    p = q;
+  }
+  return p;
+}
+const elapsed = g => Math.max(0, (g.end || g.pausedAt || Date.now()) - g.start - g.pausedMs);
+function hms(ms) {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), z = v => String(v).padStart(2, '0');
+  return (h ? h + ':' + z(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + z(s % 60);
+}
+// who = player index, or -1 for everyone
+function stats(g, who = -1) {
+  const rolls = g.rolls.filter(r => who < 0 || r.p === who), p = odds(g.dice), rows = [];
+  for (let t = g.dice; t <= 6 * g.dice; t++) rows.push({ t, got: rolls.filter(r => r.t === t).length, exp: p[t] * rolls.length });
+  return { n: rolls.length, rows, avg: rolls.length ? rolls.reduce((a, r) => a + r.t, 0) / rolls.length : 0 };
+}
+function headline(s) {
+  if (!s.n) return 'No rolls yet';
+  const top = s.rows.reduce((a, r) => Math.abs(r.got - r.exp) > Math.abs(a.got - a.exp) ? r : a), d = Math.round(top.got - top.exp);
+  if (!d) return 'Right in line with the odds';
+  if (!top.got) return `${top.t} never came up, but about ${Math.abs(d)} ${d === -1 ? 'was' : 'were'} expected`;
+  return `${top.t} came up ${plural(top.got, 'time')}, about ${Math.abs(d)} ${d > 0 ? 'more' : 'fewer'} than expected`;
+}
+
+/* ---------- Dice faces ---------- */
+const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
+const face = n => `<svg viewBox="0 0 60 60" aria-hidden="true">${PIPS[n].map(k => `<circle cx="${15 + (k - 1) % 3 * 15}" cy="${15 + Math.floor((k - 1) / 3) * 15}" r="5.4"/>`).join('')}</svg>`;
+
+/* ---------- State ---------- */
+let setup = load('setup', { dice: 2, players: [] }), game = load('game', null), games = load('games', []);
+let shown = null, who = -1, shareFile = null, ticking = 0, lock = null;
+
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
+  $(id).scrollTop = 0;
+  clearInterval(ticking);
+  if (id === 'game') ticking = setInterval(tick, 250);
+  keepAwake();
+}
+async function keepAwake() {
+  const want = $('game').classList.contains('on') && game && !game.pausedAt && document.visibilityState === 'visible';
+  try {
+    if (want && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null); }
+    else if (!want && lock) { await lock.release(); }
+  } catch {}
+}
+document.addEventListener('visibilitychange', keepAwake);
+
+function ask(h, p, yes, no, fn, danger) {
+  $('askh').textContent = h; $('askp').textContent = p; $('asky').textContent = yes; $('askn').textContent = no;
+  $('asky').classList.toggle('danger', !!danger);
+  $('asky').onclick = () => { $('ask').close(); fn(); };
+  $('ask').showModal();
+}
+$('askn').onclick = () => $('ask').close();
+
+/* ---------- Setup ---------- */
+function drawSetup() {
+  $('dice').innerHTML = [1, 2, 3, 4, 5, 6].map(n => `<button class="die ${n <= setup.dice ? 'lit' : ''}" data-n="${n}" aria-label="${plural(n, 'dice').replace('dices', 'dice').replace('1 dice', '1 die')}" aria-pressed="${n === setup.dice}">${face(n)}</button>`).join('');
+  $('dicehint').textContent = `${setup.dice === 1 ? '1 die' : setup.dice + ' dice'}, totals from ${setup.dice} to ${setup.dice * 6}`;
+  $('names').innerHTML = setup.players.map((p, i) => `<button data-i="${i}" aria-label="Remove ${esc(p)}">${esc(p)}<span aria-hidden="true">×</span></button>`).join('');
+  $('tohistory').hidden = !games.length;
+  save('setup', setup);
+}
+$('dice').onclick = e => { const b = e.target.closest('button'); if (b) { setup.dice = +b.dataset.n; drawSetup(); } };
+$('names').onclick = e => { const b = e.target.closest('button'); if (b) { setup.players.splice(+b.dataset.i, 1); drawSetup(); } };
+function addName() {
+  const v = $('pname').value.trim();
+  if (v && setup.players.length < 10 && !setup.players.includes(v)) setup.players.push(v);
+  $('pname').value = ''; drawSetup();
+}
+$('addform').onsubmit = e => { e.preventDefault(); addName(); };
+$('start').onclick = () => {
+  addName(); $('pname').blur();
+  game = { id: Date.now(), dice: setup.dice, players: [...setup.players], rolls: [], turn: 0, start: Date.now(), pausedMs: 0, pausedAt: 0, end: 0 };
+  save('game', game); openGame();
+};
+$('tohistory').onclick = openHistory;
+function openSetup() { drawSetup(); show('setup'); }
+
+/* ---------- Game ---------- */
+// Rows get shorter toward the middle, so the likeliest totals have the biggest buttons.
+const ROWS = { 1: [2, 2, 2], 2: [4, 3, 4], 3: [4, 3, 2, 3, 4], 4: [5, 4, 3, 4, 5], 5: [5, 4, 4, 4, 4, 5], 6: [5, 5, 4, 3, 4, 5, 5] };
+const SIZE = { 1: 0, 2: 44, 3: 36, 4: 34, 5: 30, 6: 26 };
+function openGame() {
+  let t = game.dice;
+  $('tiles').innerHTML = ROWS[game.dice].map(k => `<div class="row">${Array.from({ length: k }, () => {
+    const v = t++; return `<button class="tile" data-n="${game.dice}" data-t="${v}" style="--fs:${SIZE[game.dice]}px">${game.dice === 1 ? face(v) : `<b>${v}</b>`}<small></small></button>`; }).join('')}</div>`).join('');
+  $('tiles').parentNode.classList.toggle('dense', game.dice > 4);
+  show('game'); drawGame();
+}
+function tick() {
+  $('clock').innerHTML = [...hms(elapsed(game))].map(c => `<i${c === ':' ? ' class="c"' : ''}>${c}</i>`).join('');
+}
+function drawGame() {
+  tick();
+  const c = {}; game.rolls.forEach(r => c[r.t] = (c[r.t] || 0) + 1);
+  document.querySelectorAll('.tile').forEach(b => {
+    const k = c[b.dataset.t] || 0;
+    b.querySelector('small').textContent = k ? '×' + k : '\u00a0';
+    b.setAttribute('aria-label', `Rolled ${b.dataset.t}, ${plural(k, 'time')} so far`);
+  });
+  $('count').textContent = plural(game.rolls.length, 'roll');
+  $('turns').hidden = !game.players.length; $('turns').style.display = game.players.length ? '' : 'none';
+  $('turns').innerHTML = game.players.map((p, i) => `<button data-i="${i}" aria-pressed="${i === game.turn}">${esc(p)}</button>`).join('');
+  const on = $('turns').querySelector('[aria-pressed=true]');
+  if (on) $('turns').scrollLeft = on.offsetLeft - ($('turns').clientWidth - on.offsetWidth) / 2;
+  const last = game.rolls.slice(-9).reverse();
+  $('recent').innerHTML = last.length ? `Last <b>&nbsp;${last[0].t}</b>` + last.slice(1).map(r => `<span>${r.t}</span>`).join('') : 'Tap the total after each roll';
+  $('undo').disabled = !last.length || !!game.pausedAt;
+  $('game').classList.toggle('paused', !!game.pausedAt);
+  $('tiles').inert = !!game.pausedAt; $('turns').inert = !!game.pausedAt;
+  $('pause').style.visibility = game.pausedAt ? 'hidden' : '';
+}
+const commit = () => { save('game', game); drawGame(); };
+$('tiles').onclick = e => {
+  const b = e.target.closest('.tile'); if (!b || game.pausedAt) return;
+  const p = game.players.length;
+  game.rolls.push({ t: +b.dataset.t, p: p ? game.turn : -1 });
+  if (p) game.turn = (game.turn + 1) % p;
+  b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit');
+  navigator.vibrate?.(12); commit();
+};
+$('turns').onclick = e => { const b = e.target.closest('button'); if (b) { game.turn = +b.dataset.i; commit(); } };
+$('undo').onclick = () => { const r = game.rolls.pop(); if (r && r.p >= 0) game.turn = r.p; commit(); };
+$('pause').onclick = () => { game.pausedAt = Date.now(); commit(); keepAwake(); };
+$('resume').onclick = () => { game.pausedMs += Date.now() - game.pausedAt; game.pausedAt = 0; commit(); keepAwake(); };
+$('end').onclick = () => {
+  if (!game.rolls.length) return ask('Leave this game?', 'No rolls were entered, so there is nothing to save.', 'Leave game', 'Keep playing', () => { game = null; save('game', null); openSetup(); }, true);
+  ask('End game?', `${plural(game.rolls.length, 'roll')} in ${hms(elapsed(game))}.`, 'End game', 'Keep playing', () => {
+    game.end = game.pausedAt || Date.now(); game.pausedAt = 0;
+    games.unshift(game); save('games', games);
+    const g = game; game = null; save('game', null); openResults(g);
+  });
+};
+
+/* ---------- Chart ---------- */
+// Shared geometry for the screen chart and the shared image.
+function plot(s, W, H, m) {
+  const max = Math.max(1, ...s.rows.map(r => Math.max(r.got, r.exp)));
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].find(k => max / k <= 4.5) || 2000, top = Math.max(max * 1.06, step);
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, band = iw / s.rows.length, bw = Math.min(band * .72, W * .09);
+  const y = v => m.t + ih * (1 - v / top), pts = s.rows.map((r, i) => [m.l + band * (i + .5), y(r.exp)]);
+  // Smooth curve that passes exactly through every expected value without overshooting.
+  const sl = pts.slice(1).map((p, i) => (p[1] - pts[i][1]) / band);
+  const tan = pts.map((_, i) => i === 0 ? sl[0] : i === pts.length - 1 ? sl[i - 1] : sl[i - 1] * sl[i] <= 0 ? 0 : 2 * sl[i - 1] * sl[i] / (sl[i - 1] + sl[i]));
+  const f = v => v.toFixed(2);
+  const path = 'M' + pts[0].map(f) + pts.slice(1).map((p, i) => { const a = pts[i], d = band / 3; return `C${f(a[0] + d)},${f(a[1] + tan[i] * d)} ${f(p[0] - d)},${f(p[1] - tan[i + 1] * d)} ${f(p[0])},${f(p[1])}`; }).join('');
+  const grid = []; for (let v = 0; v <= top; v += step) grid.push([v, y(v)]);
+  const every = s.rows.length > 22 ? 5 : s.rows.length > 16 ? 2 : 1, t0 = s.rows[0].t;
+  return { band, path, grid, base: y(0), bars: s.rows.map((r, i) => {
+    const h = y(0) - y(r.got), x = pts[i][0], q = Math.min(W * .01, bw / 2, h);
+    return { r, x, y: y(r.got), label: every === 5 ? r.t % 5 === 0 : (r.t - t0) % every === 0, d: h ? `M${f(x - bw / 2)},${f(y(0))}V${f(y(r.got) + q)}q0,${f(-q)} ${f(q)},${f(-q)}H${f(x + bw / 2 - q)}q${f(q)},0 ${f(q)},${f(q)}V${f(y(0))}Z` : '' };
+  }) };
+}
+function chart(s) {
+  const W = 360, H = 250, m = { l: 24, r: 4, t: 12, b: 26 }, c = plot(s, W, H, m);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Rolls per total against the expected curve. The table below has every value.">
+    ${c.grid.map(([v, y]) => `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="${v ? '#e0d0a8' : '#9c8562'}"/><text x="${m.l - 6}" y="${y + 4}" text-anchor="end">${v}</text>`).join('')}
+    ${c.bars.map(b => `<path d="${b.d}" fill="#b8742a"/>${b.label ? `<text class="x" x="${b.x}" y="${H - 7}" text-anchor="middle">${b.r.t}</text>` : ''}`).join('')}
+    <path d="${c.path}" fill="none" stroke="#f5ead0" stroke-width="6"/><path d="${c.path}" fill="none" stroke="#1b5a43" stroke-width="3" stroke-linecap="round"/>
+    ${c.bars.map((b, i) => `<rect data-i="${i}" x="${b.x - c.band / 2}" y="0" width="${c.band}" height="${H}" fill="transparent"/>`).join('')}</svg>`;
+}
+
+/* ---------- Results ---------- */
+const fmtDate = g => new Date(g.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const diceWord = g => g.dice === 1 ? '1 die' : g.dice + ' dice';
+function openResults(g) { shown = g; who = -1; drawResults(); show('results'); }
+function drawResults() {
+  const g = shown, s = stats(g, who);
+  $('rtitle').textContent = fmtDate(g);
+  $('sheet').innerHTML = `
+    <h2>${headline(s)}</h2>
+    <div class="facts"><div><div class="num">${hms(elapsed(g))}</div><div>game time</div></div><div><div class="num">${s.n}</div><div>${s.n === 1 ? 'roll' : 'rolls'}, ${diceWord(g)}</div></div><div><div class="num">${s.n ? s.avg.toFixed(1) : '–'}</div><div>average (odds ${(3.5 * g.dice).toFixed(1)})</div></div></div>
+    ${g.players.length ? `<div class="who">${['Everyone', ...g.players].map((p, i) => `<button data-w="${i - 1}" aria-pressed="${i - 1 === who}">${esc(p)}</button>`).join('')}</div>` : ''}
+    <div class="legend"><span><i></i>Rolled</span><span><i class="l"></i>Expected</span></div>
+    ${chart(s)}
+    <p class="read" id="read" aria-live="polite">Tap a bar for details</p>
+    ${g.players.length > 1 ? `<table><caption>By player</caption><tr><th>Player</th><th>Rolls</th><th>Average</th></tr>${g.players.map((p, i) => { const q = stats(g, i); return `<tr><td>${esc(p)}</td><td>${q.n}</td><td>${q.n ? q.avg.toFixed(1) : '–'}</td></tr>`; }).join('')}</table>` : ''}
+    <table><caption>Every total</caption><tr><th>Total</th><th>Rolled</th><th>Expected</th><th>Difference</th></tr>
+    ${s.rows.map(r => { const d = (r.got - r.exp).toFixed(1); return `<tr><td>${r.t}</td><td>${r.got}</td><td>${r.exp.toFixed(1)}</td><td>${+d > 0 ? '+' + d : +d === 0 ? '0.0' : d.replace('-', '−')}</td></tr>`; }).join('')}</table>`;
+  makeImage(g, s);
+}
+$('sheet').onclick = e => {
+  const w = e.target.closest('[data-w]'), b = e.target.closest('rect[data-i]');
+  if (w) { const x = $('sheet').querySelector('.who').scrollLeft; who = +w.dataset.w; drawResults(); $('sheet').querySelector('.who').scrollLeft = x; }
+  if (b) pick(+b.dataset.i);
+};
+$('sheet').addEventListener('pointerover', e => { const b = e.target.closest?.('rect[data-i]'); if (b && e.pointerType === 'mouse') pick(+b.dataset.i); });
+function pick(i) {
+  const r = stats(shown, who).rows[i];
+  $('sheet').querySelectorAll('rect[data-i]').forEach((x, k) => x.setAttribute('fill', k === i ? '#33200f1c' : 'transparent'));
+  $('read').textContent = `${r.t}: rolled ${plural(r.got, 'time')}, expected ${r.exp.toFixed(1)}`;
+}
+$('rback').onclick = openHistory;
+$('again').onclick = openSetup;
+$('del').onclick = () => ask('Delete this game?', 'Its rolls and results will be gone for good.', 'Delete game', 'Keep it', () => {
+  games = games.filter(x => x.id !== shown.id); save('games', games); games.length ? openHistory() : openSetup();
+}, true);
+
+/* ---------- Share image ---------- */
+// Drawn ahead of time: iPhones only open the share sheet straight after a tap.
+let imageJob = 0;
+async function makeImage(g, s) {
+  const job = ++imageJob; shareFile = null;
+  await Promise.all([document.fonts.load('40px Bree'), document.fonts.load('40px Cabin')]).catch(() => {});
+  const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d'), txt = (t, X, Y, font, col, al = 'left') => { x.font = font; x.fillStyle = col; x.textAlign = al; x.fillText(t, X, Y); };
+  x.fillStyle = '#1b4636'; x.fillRect(0, 0, W, H);
+  x.save(); x.shadowColor = '#0007'; x.shadowBlur = 40; x.shadowOffsetY = 14; x.fillStyle = '#f5ead0'; x.beginPath(); x.roundRect(50, 50, W - 100, H - 100, 16); x.fill(); x.restore();
+  const ink = '#33200f', soft = '#6d5640';
+  x.font = '62px Bree'; const lines = ['']; headline(s).split(' ').forEach(w => { const l = lines[lines.length - 1]; if (l && x.measureText(l + ' ' + w).width > 860) lines.push(w); else lines[lines.length - 1] = (l ? l + ' ' : '') + w; });
+  lines.forEach((l, i) => txt(l, 110, 155 + i * 72, '62px Bree', ink));
+  let y = 155 + lines.length * 72;
+  txt((who >= 0 ? g.players[who] + ', ' : '') + fmtDate(g), 110, y, '36px Cabin', soft);
+  y += 95;
+  [[hms(elapsed(g)), 'game time'], [String(s.n), (s.n === 1 ? 'roll' : 'rolls') + ', ' + diceWord(g)], [s.n ? s.avg.toFixed(1) : '–', 'average roll']].forEach(([a, b], i) => { txt(a, 110 + i * 300, y, '60px Bree', ink); txt(b, 110 + i * 300, y + 46, '32px Cabin', soft); });
+  y += 125;
+  x.fillStyle = '#b8742a'; x.beginPath(); x.roundRect(110, y - 26, 30, 30, 6); x.fill(); txt('Rolled', 154, y, '32px Cabin', ink);
+  x.fillStyle = '#1b5a43'; x.fillRect(290, y - 14, 46, 7); txt('Expected', 350, y, '32px Cabin', ink);
+  const ch = H - 95 - (y + 20), c = plot(s, 880, ch, { l: 50, r: 0, t: 20, b: 55 });
+  x.translate(100, y + 20);
+  c.grid.forEach(([v, gy]) => { x.fillStyle = v ? '#e0d0a8' : '#9c8562'; x.fillRect(50, gy - 1, 830, 2.5); txt(v, 38, gy + 10, '28px Cabin', soft, 'right'); });
+  c.bars.forEach(b => { x.fillStyle = '#b8742a'; x.fill(new Path2D(b.d)); if (b.label) txt(b.r.t, b.x, ch - 12, '32px Cabin', ink, 'center'); });
+  const line = new Path2D(c.path); x.lineCap = 'round'; x.strokeStyle = '#f5ead0'; x.lineWidth = 15; x.stroke(line); x.strokeStyle = '#1b5a43'; x.lineWidth = 8; x.stroke(line);
+  cv.toBlob(b => { if (b && job === imageJob) shareFile = new File([b], 'dice-results.png', { type: 'image/png' }); }, 'image/png');
+}
+$('share').onclick = async () => {
+  if (!shareFile) return;
+  if (navigator.canShare?.({ files: [shareFile] })) { try { await navigator.share({ files: [shareFile] }); } catch {} return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(shareFile); a.download = shareFile.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+/* ---------- History ---------- */
+function openHistory() {
+  $('list').innerHTML = games.map((g, i) => {
+    const s = stats(g), mx = Math.max(...s.rows.map(r => r.got)), w = 84 / s.rows.length;
+    return `<button class="past" data-i="${i}"><svg viewBox="0 0 84 44" aria-hidden="true">${s.rows.map((r, k) => `<rect x="${k * w}" width="${w * .75}" y="${44 - 42 * r.got / mx}" height="${42 * r.got / mx}" fill="#b8742a"/>`).join('')}</svg>
+      <div><div class="num">${fmtDate(g)}</div><p>${diceWord(g)}, ${plural(s.n, 'roll')}, ${hms(elapsed(g))}</p>${g.players.length ? `<p>${g.players.map(esc).join(', ')}</p>` : ''}</div></button>`;
+  }).join('') || '<p class="hint">Finished games will show up here.</p>';
+  show('history');
+}
+$('list').onclick = e => { const b = e.target.closest('.past'); if (b) openResults(games[+b.dataset.i]); };
+$('hback').onclick = openSetup;
+
+/* ---------- Go ---------- */
+game ? openGame() : openSetup();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
