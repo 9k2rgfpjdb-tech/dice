@@ -59,6 +59,7 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 .names{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .names button{min-height:44px;padding:0 12px 0 14px;border-radius:10px;background:var(--ivory);color:var(--ink);font-weight:600}
 .names:empty{display:none}
+#names{margin-top:12px}
 #known button{background:none;color:var(--on-felt);border:1.5px dashed var(--felt-line)}
 .names span{margin-left:8px;color:var(--ink-soft)}
 .push{margin-top:auto;display:grid;gap:14px}
@@ -119,11 +120,29 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 .who button[aria-pressed=true]{background:var(--ink);color:var(--ivory);border-color:var(--ink)}
 .won{margin:0 -16px 18px;padding:0 16px 16px;border-bottom:1.5px solid #d9c79c}
 .won h2{margin-bottom:10px}
-.won div{display:flex;flex-wrap:wrap;gap:8px}
-.won button{min-height:44px;padding:0 14px;border-radius:10px;font-weight:600;border:1.5px solid #cdb98c}
-.won button[aria-pressed=true]{background:var(--brass);border-color:var(--brass);box-shadow:0 3px 0 var(--brass-edge)}
 .won p{margin-top:10px;font-size:15px;color:var(--ink-soft)}
-.board td{padding:10px 4px}.board .lead td{background:#edd9a3}
+.won .main{margin:14px 0 4px;min-height:52px;font-size:19px}
+.won .quiet{border-color:#cdb98c;min-height:44px}
+.won .bar h2{margin:0;min-width:0}
+.sort{display:grid;gap:7px}
+.sort:empty{display:none}
+.item{display:flex;align-items:center;min-height:48px;border-radius:10px;background:var(--ivory);color:var(--ink);font-weight:600;touch-action:none;cursor:grab;box-shadow:0 3px 0 var(--ivory-edge);transition:transform .15s}
+.item .pl{flex:none;width:48px;height:48px;display:grid;place-items:center;font:400 20px Bree,Georgia,serif;color:var(--ink-soft)}
+.item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .x{flex:none;width:46px;height:48px;font-size:22px;color:var(--ink-soft)}
+.item .grip{flex:none;width:50px;height:48px;display:grid;place-items:center;border-radius:10px}
+.item .grip::before{content:"";width:20px;height:12px;border:solid var(--ink-soft);border-width:2px 0;background:linear-gradient(var(--ink-soft),var(--ink-soft)) center/100% 2px no-repeat}
+.item.drag{position:relative;z-index:2;transition:none;background:var(--brass);box-shadow:0 8px 16px #0006}
+.item.drag .pl,.item.drag .grip::before{color:var(--ink)}
+.sheet .item{background:#fffaf0;box-shadow:0 0 0 1.5px #dccb9f}
+.sheet .item.drag{background:var(--brass)}
+.sheet .item .pl{color:var(--ink);text-decoration:underline dotted #a08a62;text-underline-offset:4px}
+.sheet .item:first-child .pl{text-decoration:none}
+.final{list-style:none;padding:0;margin-top:10px}
+.final li{display:flex;gap:12px;padding:6px 0;border-top:1px solid #e0d0a8}
+.final .num{width:28px;font-size:19px}
+.board td{padding:10px 4px}.board th{vertical-align:bottom;line-height:1.2}.board th:first-child,.board td:first-child{max-width:96px}
+.board .lead td{background:#edd9a3}
 .board td:nth-child(2){font:400 20px Bree,Georgia,serif}
 .sheet .note{margin-top:10px;font-size:15px;color:var(--ink-soft)}
 .sheet h2+.facts{margin-top:10px}.sheet .facts:first-child{margin-top:0;border-top:0;padding-top:0}
@@ -175,7 +194,8 @@ dialog .quiet:active{background:#e6d7b0}
       <input id="pname" maxlength="14" placeholder="Player name (optional)" aria-label="Player name" autocomplete="off" autocapitalize="words" enterkeyhint="done">
       <button class="quiet">Add</button>
     </form>
-    <div class="names" id="names"></div>
+    <div class="sort" id="names"></div>
+    <p class="hint" id="orderhint">Slide to change the order. The top player rolls first.</p>
     <div class="names" id="known"></div>
   </div>
   <div class="push">
@@ -305,6 +325,41 @@ const subject = g => who < 0 ? 'This game was' : `${g.players[who]}’s dice wer
 const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
 const face = n => `<svg viewBox="0 0 60 60" aria-hidden="true">${PIPS[n].map(k => `<circle cx="${15 + (k - 1) % 3 * 15}" cy="${15 + Math.floor((k - 1) / 3) * 15}" r="5.4"/>`).join('')}</svg>`;
 
+/* ---------- Slide to reorder ---------- */
+const row = (name, i, place, x) => `<div class="item" data-i="${i}">${place}<span class="nm">${esc(name)}</span>${x}<span class="grip" tabindex="0" role="button" aria-label="Move ${esc(name)}. Use the up and down arrow keys."></span></div>`;
+// move(from, to) is called once, when the row is dropped in a new position.
+function sortable(box, move) {
+  let d = null;
+  const place = y => {
+    const dy = Math.max(d.lo, Math.min(d.hi, y - d.y)), mid = d.mids[d.from] + dy;
+    d.to = d.mids.reduce((best, m, i) => Math.abs(m - mid) < Math.abs(d.mids[best] - mid) ? i : best, d.from);
+    d.rows.forEach((el, i) => el.style.transform = i === d.from ? `translateY(${dy}px)` : i > d.from && i <= d.to ? `translateY(${-d.step}px)` : i < d.from && i >= d.to ? `translateY(${d.step}px)` : '');
+  };
+  box.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.item'); if (!el || d || e.button || e.target.closest('button')) return;
+    const rows = [...box.children], r = rows.map(x => x.getBoundingClientRect()), from = rows.indexOf(el);
+    if (rows.length < 2) return;
+    const mids = r.map(q => q.top + q.height / 2);
+    d = { id: e.pointerId, rows, from, to: from, y: e.clientY, mids, step: mids[1] - mids[0], lo: mids[0] - mids[from], hi: mids[mids.length - 1] - mids[from] };
+    el.setPointerCapture(e.pointerId); el.classList.add('drag');
+  });
+  box.addEventListener('pointermove', e => { if (d && e.pointerId === d.id) place(e.clientY); });
+  const end = ok => e => {
+    if (!d || e.pointerId !== d.id) return;
+    const { rows, from, to } = d; d = null;
+    rows.forEach(el => { el.style.transition = 'none'; el.style.transform = ''; el.classList.remove('drag'); requestAnimationFrame(() => el.style.transition = ''); });
+    if (ok && from !== to) move(from, to);
+  };
+  box.addEventListener('pointerup', end(true)); box.addEventListener('pointercancel', end(false));
+  box.addEventListener('keydown', e => {
+    if (!e.target.matches('.grip') || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const from = [...box.children].indexOf(e.target.closest('.item')), to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to >= 0 && to < box.children.length) { move(from, to); box.children[to].querySelector('.grip').focus(); }
+  });
+}
+const shift = (a, from, to) => a.splice(to, 0, a.splice(from, 1)[0]);
+
 /* ---------- State ---------- */
 let setup = load('setup', { dice: 2, players: [] }), game = load('game', null), games = load('games', []);
 let shown = null, who = -1, shareFile = null, ticking = 0, lock = null;
@@ -337,7 +392,8 @@ $('askn').onclick = () => $('ask').close();
 function drawSetup() {
   $('dice').innerHTML = [1, 2, 3, 4, 5, 6].map(n => `<button class="die ${n <= setup.dice ? 'lit' : ''}" data-n="${n}" aria-label="${plural(n, 'dice').replace('dices', 'dice').replace('1 dice', '1 die')}" aria-pressed="${n === setup.dice}">${face(n)}</button>`).join('');
   $('dicehint').textContent = `${setup.dice === 1 ? '1 die' : setup.dice + ' dice'}, totals from ${setup.dice} to ${setup.dice * 6}`;
-  $('names').innerHTML = setup.players.map((p, i) => `<button data-i="${i}" aria-label="Remove ${esc(p)}">${esc(p)}<span aria-hidden="true">×</span></button>`).join('');
+  $('names').innerHTML = setup.players.map((p, i) => row(p, i, `<span class="pl">${i + 1}</span>`, `<button class="x" data-x="${i}" aria-label="Remove ${esc(p)}">×</button>`)).join('');
+  $('orderhint').style.display = setup.players.length > 1 ? '' : 'none';
   $('more').style.display = games.length ? '' : 'none';
   // Offer names from past games, so the same person always counts as one player.
   const have = new Set(setup.players.map(key)), seen = [];
@@ -346,7 +402,8 @@ function drawSetup() {
   save('setup', setup);
 }
 $('dice').onclick = e => { const b = e.target.closest('button'); if (b) { setup.dice = +b.dataset.n; drawSetup(); } };
-$('names').onclick = e => { const b = e.target.closest('button'); if (b) { setup.players.splice(+b.dataset.i, 1); drawSetup(); } };
+$('names').onclick = e => { const b = e.target.closest('button'); if (b) { setup.players.splice(+b.dataset.x, 1); drawSetup(); } };
+sortable($('names'), (from, to) => { shift(setup.players, from, to); drawSetup(); });
 $('known').onclick = e => { const b = e.target.closest('button'); if (b && setup.players.length < 10) { setup.players.push(b.dataset.p); drawSetup(); } };
 function addName() {
   const v = $('pname').value.trim();
@@ -454,13 +511,33 @@ function chart(s) {
 const fmtDate = g => new Date(g.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const shortDate = g => new Date(g.start).getFullYear() === new Date().getFullYear() ? new Date(g.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : fmtDate(g);
 const diceWord = g => g.dice === 1 ? '1 die' : g.dice + ' dice';
-function openResults(g) { shown = g; who = -1; drawResults(); show('results'); }
+function openResults(g) { shown = g; who = -1; edit = null; drawResults(); show('results'); }
+// g.place[i] is player i's final position (equal numbers = a tie); g.won lists everyone in first place.
+let edit = null; // while ranking: { order: player numbers from first to last, tied: players level with the one above }
+function startEdit(g) {
+  const pl = g.players.map((_, i) => g.place ? g.place[i] : g.won?.length ? (g.won.includes(i) ? 1 : 2) : 0);
+  const order = g.players.map((_, i) => i).sort((a, b) => pl[a] - pl[b]);
+  edit = { order, tied: new Set(order.filter((p, k) => k && (g.place || pl[p] === 1) && pl[p] === pl[order[k - 1]] && pl[p] > 0)) };
+}
+function places({ order, tied }) { const out = []; order.forEach((p, k) => out[p] = k && tied.has(p) ? out[order[k - 1]] : k + 1); return out; }
+function drawRank() {
+  const g = shown, box = $('rank'); if (!box) return;
+  if (!edit && !g.won?.length) startEdit(g);
+  if (edit) {
+    const pl = places(edit);
+    box.innerHTML = `<h2>Final ranking</h2><div class="sort">${edit.order.map((p, k) => row(g.players[p], p, `<button class="pl" data-tie="${p}" aria-label="Place ${pl[p]}${k ? '. Tap to tie with the player above' : ''}"${k ? '' : ' disabled'}>${pl[p]}</button>`, '')).join('')}</div>
+      <p>Slide the winner to the top. Tap a number to tie with the player above.</p><button class="main" data-rank="save">Save ranking</button>`;
+    sortable(box.querySelector('.sort'), (from, to) => { shift(edit.order, from, to); drawRank(); });
+  } else {
+    box.innerHTML = `<div class="bar"><h2>${esc(list(winners(g)))} won</h2><button class="quiet" data-rank="edit">${g.place ? 'Edit' : 'Add ranking'}</button></div>
+      ${g.place ? `<ol class="final">${g.players.map((p, i) => [g.place[i], p]).sort((a, b) => a[0] - b[0]).map(([n, p]) => `<li><span class="num">${n}</span>${esc(p)}</li>`).join('')}</ol>` : ''}`;
+  }
+}
 function drawResults() {
   const g = shown, s = stats(g, who), f = s.fair = fairness(s, g.dice);
   $('rtitle').textContent = fmtDate(g); $('rname').value = g.name || '';
-  const won = g.won || [];
   $('sheet').innerHTML = `
-    ${g.players.length ? `<div class="won"><h2>${won.length ? esc(list(winners(g))) + ' won' : 'Who won?'}</h2><div>${g.players.map((p, i) => `<button data-won="${i}" aria-pressed="${won.includes(i)}">${esc(p)}</button>`).join('')}</div>${won.length ? '' : '<p>Tap more than one for a tie or a team.</p>'}</div>` : ''}
+    ${g.players.length > 1 ? '<div class="won" id="rank"></div>' : ''}
     <h2>${esc(subject(g))} <span style="color:${f.color}">${f.word}</span></h2>
     <p class="why">${f.why}</p>
     <p class="why">${headline(s)}.</p>
@@ -472,11 +549,16 @@ function drawResults() {
     ${g.players.length > 1 ? `<table><caption>By player</caption><tr><th>Player</th><th>Rolls</th><th>Avg roll</th><th>Avg turn</th></tr>${g.players.map((p, i) => { const q = stats(g, i); return `<tr><td>${esc(p)}</td><td>${q.n}</td><td>${q.n ? q.avg.toFixed(1) : '–'}</td><td>${q.turn}</td></tr>`; }).join('')}</table>` : ''}
     <table><caption>Every total</caption><tr><th>Total</th><th>Rolled</th><th>Expected</th><th>Difference</th></tr>
     ${s.rows.map(r => { const d = (r.got - r.exp).toFixed(1); return `<tr><td>${r.t}</td><td>${r.got}</td><td>${r.exp.toFixed(1)}</td><td>${+d > 0 ? '+' + d : +d === 0 ? '0.0' : d.replace('-', '−')}</td></tr>`; }).join('')}</table>`;
-  makeImage(g, s);
+  drawRank(); makeImage(g, s);
 }
 $('sheet').onclick = e => {
-  const v = e.target.closest('[data-won]');
-  if (v) { const i = +v.dataset.won, a = shown.won || []; shown.won = a.includes(i) ? a.filter(x => x !== i) : [...a, i].sort((x, y) => x - y); save('games', games); drawResults(); return; }
+  const tie = e.target.closest('[data-tie]'), act = e.target.closest('[data-rank]')?.dataset.rank;
+  if (tie) { const p = +tie.dataset.tie; edit.tied.has(p) ? edit.tied.delete(p) : edit.tied.add(p); return drawRank(); }
+  if (act === 'edit') { startEdit(shown); return drawRank(); }
+  if (act === 'save') {
+    shown.place = places(edit); shown.won = shown.place.flatMap((n, i) => n === 1 ? [i] : []); edit = null; save('games', games);
+    const s = stats(shown, who); s.fair = fairness(s, shown.dice); drawRank(); return makeImage(shown, s);
+  }
   const w = e.target.closest('[data-w]'), b = e.target.closest('rect[data-i]');
   if (w) { const x = $('sheet').querySelector('.who').scrollLeft; who = +w.dataset.w; drawResults(); $('sheet').querySelector('.who').scrollLeft = x; }
   if (b) pick($('sheet'), stats(shown, who), +b.dataset.i);
@@ -540,7 +622,7 @@ function openHistory() {
   $('list').innerHTML = games.map((g, i) => {
     const s = stats(g), mx = Math.max(...s.rows.map(r => r.got)), w = 84 / s.rows.length;
     return `<button class="past" data-i="${i}"><svg viewBox="0 0 84 44" aria-hidden="true">${s.rows.map((r, k) => `<rect x="${k * w}" width="${w * .75}" y="${44 - 42 * r.got / mx}" height="${42 * r.got / mx}" fill="#b8742a"/>`).join('')}</svg>
-      <div><div class="num">${g.name ? esc(g.name) : fmtDate(g)}</div><p>${g.name ? shortDate(g) + ', ' : ''}${diceWord(g)}, ${plural(s.n, 'roll')}, ${hms(elapsed(g))}</p>${g.players.length ? `<p>${g.won?.length ? `<b>${esc(list(winners(g)))} won</b>${g.won.length < g.players.length ? ', with ' + esc(g.players.filter((_, i) => !g.won.includes(i)).join(', ')) : ''}` : esc(g.players.join(', '))}</p>` : ''}</div></button>`;
+      <div><div class="num">${g.name ? esc(g.name) : fmtDate(g)}</div><p>${g.name ? shortDate(g) + ', ' : ''}${diceWord(g)}, ${plural(s.n, 'roll')}, ${hms(elapsed(g))}</p>${g.players.length ? `<p>${g.won?.length ? `<b>${esc(list(winners(g)))} won</b>${g.won.length < g.players.length ? (g.place ? ', then ' : ', with ') + esc(g.players.map((p, i) => [g.place ? g.place[i] : 0, p, i]).filter(x => !g.won.includes(x[2])).sort((a, b) => a[0] - b[0]).map(x => x[1]).join(', ')) : ''}` : esc(g.players.join(', '))}</p>` : ''}</div></button>`;
   }).join('') || '<p class="hint">Finished games will show up here.</p>';
   $('hstats').style.display = games.length ? '' : 'none';
   show('history');
@@ -554,9 +636,10 @@ function openStats() { which = ''; dice = 0; drawStats(); show('alltime'); }
 function leaderboard(gs) {
   const m = new Map();
   gs.forEach(g => { const ts = turns(g); g.players.forEach((p, i) => {
-    const k = key(p); if (!m.has(k)) m.set(k, { name: p, wins: 0, played: 0, decided: 0, ms: 0, turns: 0 }); // newest game first, so newest spelling
+    const k = key(p); if (!m.has(k)) m.set(k, { name: p, wins: 0, played: 0, decided: 0, sum: 0, ranked: 0, ms: 0, turns: 0 }); // newest game first, so newest spelling
     const o = m.get(k); o.played++;
     if (g.won?.length) { o.decided++; if (g.won.includes(i)) o.wins++; }
+    if (g.place) { o.ranked++; o.sum += g.place[i]; }
     ts.forEach(t => { if (t.p === i) { o.ms += t.ms; o.turns++; } });
   }); });
   return [...m.values()].map(o => ({ ...o, rate: o.decided ? o.wins / o.decided : -1 })).sort((a, b) => b.wins - a.wins || b.rate - a.rate || b.played - a.played || a.name.localeCompare(b.name));
@@ -568,7 +651,7 @@ function drawStats() {
   const names = new Map(); games.forEach(g => { if (g.name && !names.has(key(g.name))) names.set(key(g.name), g.name); });
   $('which').style.display = names.size && (names.size > 1 || games.some(g => !g.name)) ? '' : 'none';
   $('which').innerHTML = [['', 'All games'], ...names].map(([k, n]) => `<button data-k="${esc(k)}" aria-pressed="${k === which}">${esc(n)}</button>`).join('');
-  const gs = chosen(), board = leaderboard(gs), kinds = [...new Set(gs.map(g => g.dice))].sort(), open = gs.filter(g => g.players.length && !g.won?.length).length;
+  const gs = chosen(), board = leaderboard(gs), kinds = [...new Set(gs.map(g => g.dice))].sort(), open = gs.filter(g => g.players.length > 1 && !g.won?.length).length;
   const count = d => gs.reduce((a, g) => a + (g.dice === d ? g.rolls.length : 0), 0);
   if (!kinds.includes(dice)) dice = kinds.reduce((a, d) => count(d) > count(a) ? d : a, kinds[0]);
   let top = null; gs.forEach(g => turns(g).forEach(t => { if (!top || t.ms > top.ms) top = { ms: t.ms, name: t.p >= 0 ? g.players[t.p] : '' }; }));
@@ -576,8 +659,8 @@ function drawStats() {
   $('allsheet').innerHTML = `
     <div class="facts"><div><div class="num">${gs.length}</div><div>${gs.length === 1 ? 'game' : 'games'} played</div></div><div><div class="num">${longSpan(gs.reduce((a, g) => a + elapsed(g), 0))}</div><div>total game time</div></div><div><div class="num">${gs.reduce((a, g) => a + g.rolls.length, 0)}</div><div>rolls</div></div><div><div class="num">${top ? hms(top.ms) : '–'}</div><div>longest turn${top && top.name ? ', ' + esc(top.name) : ''}</div></div></div>
     <h2>Leaderboard</h2>
-    ${board.length ? `<table class="board"><tr><th>Player</th><th>Wins</th><th>Games</th><th>Win rate</th><th>Avg turn</th></tr>${board.map(o => `<tr${lead && o.wins === lead ? ' class="lead"' : ''}><td>${esc(o.name)}</td><td>${o.wins}</td><td>${o.played}</td><td>${o.decided ? Math.round(o.rate * 100) + '%' : '–'}</td><td>${o.turns ? hms(Math.round(o.ms / o.turns / 1000) * 1000) : '–'}</td></tr>`).join('')}</table>
-    ${open ? `<p class="note">${open === 1 ? '1 game has' : open + ' games have'} no winner marked, so win rates leave ${open === 1 ? 'it' : 'them'} out. Open a past game to add one.</p>` : ''}` : '<p class="note">Add player names when you start a game to see who wins most.</p>'}
+    ${board.length ? `<table class="board"><tr><th>Player</th><th>Wins</th><th>Games</th><th>Win rate</th><th>Avg place</th><th>Avg turn</th></tr>${board.map(o => `<tr${lead && o.wins === lead ? ' class="lead"' : ''}><td>${esc(o.name)}</td><td>${o.wins}</td><td>${o.played}</td><td>${o.decided ? Math.round(o.rate * 100) + '%' : '–'}</td><td>${o.ranked ? (o.sum / o.ranked).toFixed(1) : '–'}</td><td>${o.turns ? hms(Math.round(o.ms / o.turns / 1000) * 1000) : '–'}</td></tr>`).join('')}</table>
+    ${open ? `<p class="note">${open === 1 ? '1 game has' : open + ' games have'} no winner marked, so win rates leave ${open === 1 ? 'it' : 'them'} out. Open a past game to rank it.</p>` : ''}` : '<p class="note">Add player names when you start a game to see who wins most.</p>'}
     <h2 class="sec">All rolls with ${dice === 1 ? '1 die' : dice + ' dice'}: <span style="color:${f.color}">${f.word}</span></h2>
     ${kinds.length > 1 ? `<div class="who" style="margin-top:12px">${kinds.map(d => `<button data-d="${d}" aria-pressed="${d === dice}">${d === 1 ? '1 die' : d + ' dice'}</button>`).join('')}</div>` : ''}
     <p class="note" style="margin:0 0 14px">${plural(s.n, 'roll')}, average ${s.avg.toFixed(1)} (odds ${(3.5 * dice).toFixed(1)}). ${f.why}</p>
