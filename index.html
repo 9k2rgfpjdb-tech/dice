@@ -65,12 +65,16 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 #game{gap:12px}
 #game>*{flex-shrink:0}
 #end{min-height:52px;font:400 19px Bree,Georgia,serif}
-.top{display:flex;align-items:center;justify-content:space-between}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top>div{min-width:0}.top .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now{flex:1;padding-left:12px;border-left:1.5px solid var(--felt-line)}
+.now .clock{height:42px;align-items:center;font-size:28px;color:var(--brass)}
 .clock{font-size:42px;display:flex;line-height:1}
 .clock i{font-style:normal;width:.6em;text-align:center}.clock i.c{width:.3em}
 .sub{color:var(--on-felt-soft);font-size:15px;margin-top:3px}
 .turns{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}
 .turns::-webkit-scrollbar{display:none}
+.turns span{flex:none;align-self:center;color:var(--on-felt-soft);font-size:15px}
 .turns button{flex:none;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--felt-line);font-weight:600}
 .turns button[aria-pressed=true]{background:var(--ivory);color:var(--ink);border-color:var(--ivory)}
 .tray{position:relative;flex:1 0 auto;display:flex;flex-direction:column;gap:9px;padding:13px;border-radius:20px;
@@ -105,7 +109,7 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 .sheet .why{margin-top:6px;color:var(--ink-soft)}
 .sheet{flex:none;background:var(--ivory);color:var(--ink);border-radius:6px;padding:20px 16px;box-shadow:0 8px 18px #0006}
 .sheet h2{font-size:23px;text-wrap:balance}
-.facts{display:grid;grid-template-columns:repeat(3,1fr);margin:16px 0 14px;padding:12px 0;border:solid #d9c79c;border-width:1.5px 0}
+.facts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:16px 0 14px;padding:12px 0;border:solid #d9c79c;border-width:1.5px 0}
 .facts .num{font-size:24px}.facts div div+div{font-size:14px;color:var(--ink-soft)}
 .who{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px}
 .who button{flex:none;min-height:44px;padding:0 14px;border-radius:10px;font-weight:600;border:1.5px solid #cdb98c}
@@ -135,7 +139,7 @@ dialog h2{font-size:25px;margin-bottom:6px}
 dialog p{color:var(--ink-soft);margin-bottom:20px}
 dialog .quiet{width:100%;margin-top:14px;border-color:#cdb98c}
 dialog .quiet:active{background:#e6d7b0}
-@media (max-height:700px){#setup{gap:18px}.tray{gap:7px;padding:10px}.clock{font-size:36px}}
+@media (max-height:700px){#setup{gap:18px}.tray{gap:7px;padding:10px}.clock,.now .clock{height:36px}.clock{font-size:36px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -168,6 +172,7 @@ dialog .quiet:active{background:#e6d7b0}
 <section class="screen scroll" id="game">
   <div class="top">
     <div><div class="clock num" id="clock" role="timer"></div><div class="sub" id="count"></div></div>
+    <div class="now"><div class="clock num" id="tclock" role="timer"></div><div class="sub" id="tname"></div></div>
     <button class="quiet" id="pause">Pause</button>
   </div>
   <div class="turns" id="turns"></div>
@@ -218,11 +223,23 @@ function hms(ms) {
   const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), z = v => String(v).padStart(2, '0');
   return (h ? h + ':' + z(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + z(s % 60);
 }
+// A turn runs from a player's roll until the next player's roll (or the end of the game).
+// r.a is the game clock, without pauses, when the roll was entered. Rolling again keeps the same turn going.
+function turns(g) {
+  const out = [];
+  g.rolls.forEach((r, i) => {
+    if (r.a == null) return;
+    const prev = g.rolls[i - 1], next = g.rolls[i + 1], ms = Math.max(0, (next ? next.a : elapsed(g)) - r.a);
+    if (g.players.length > 1 && prev && prev.a != null && prev.p === r.p) out[out.length - 1].ms += ms; else out.push({ p: r.p, ms });
+  });
+  return out;
+}
 // who = player index, or -1 for everyone
 function stats(g, who = -1) {
   const rolls = g.rolls.filter(r => who < 0 || r.p === who), p = odds(g.dice), rows = [];
   for (let t = g.dice; t <= 6 * g.dice; t++) rows.push({ t, got: rolls.filter(r => r.t === t).length, exp: p[t] * rolls.length });
-  return { n: rolls.length, rows, avg: rolls.length ? rolls.reduce((a, r) => a + r.t, 0) / rolls.length : 0 };
+  const mine = turns(g).filter(t => who < 0 || t.p === who);
+  return { turn: mine.length ? hms(Math.round(mine.reduce((a, t) => a + t.ms, 0) / mine.length / 1000) * 1000) : '–', n: rolls.length, rows, avg: rolls.length ? rolls.reduce((a, r) => a + r.t, 0) / rolls.length : 0 };
 }
 function headline(s) {
   if (!s.n) return 'No rolls yet';
@@ -324,7 +341,8 @@ function openGame() {
   show('game'); drawGame();
 }
 function tick() {
-  $('clock').innerHTML = [...hms(elapsed(game))].map(c => `<i${c === ':' ? ' class="c"' : ''}>${c}</i>`).join('');
+  const digits = ms => [...hms(ms)].map(c => `<i${c === ':' ? ' class="c"' : ''}>${c}</i>`).join(''), t = turns(game).pop();
+  $('clock').innerHTML = digits(elapsed(game)); $('tclock').innerHTML = digits(t ? t.ms : 0);
 }
 function drawGame() {
   tick();
@@ -336,10 +354,11 @@ function drawGame() {
   });
   $('count').textContent = (game.name ? game.name + ', ' : '') + plural(game.rolls.length, 'roll');
   $('turns').hidden = !game.players.length; $('turns').style.display = game.players.length ? '' : 'none';
-  $('turns').innerHTML = game.players.map((p, i) => `<button data-i="${i}" aria-pressed="${i === game.turn}">${esc(p)}</button>`).join('');
+  $('turns').innerHTML = '<span>Next roll</span>' + game.players.map((p, i) => `<button data-i="${i}" aria-pressed="${i === game.turn}">${esc(p)}</button>`).join('');
   const on = $('turns').querySelector('[aria-pressed=true]');
   if (on) $('turns').scrollLeft = on.offsetLeft - ($('turns').clientWidth - on.offsetWidth) / 2;
   const last = game.rolls.slice(-9).reverse();
+  $('tname').textContent = !last.length ? 'Starts at first roll' : last[0].p >= 0 ? game.players[last[0].p] + '’s turn' : 'This turn';
   $('recent').innerHTML = last.length ? `Last <b>&nbsp;${last[0].t}</b>` + last.slice(1).map(r => `<span>${r.t}</span>`).join('') : 'Tap the total after each roll';
   $('undo').disabled = !last.length || !!game.pausedAt;
   $('game').classList.toggle('paused', !!game.pausedAt);
@@ -350,7 +369,7 @@ const commit = () => { save('game', game); drawGame(); };
 $('tiles').onclick = e => {
   const b = e.target.closest('.tile'); if (!b || game.pausedAt) return;
   const p = game.players.length;
-  game.rolls.push({ t: +b.dataset.t, p: p ? game.turn : -1 });
+  game.rolls.push({ t: +b.dataset.t, p: p ? game.turn : -1, a: elapsed(game) });
   if (p) game.turn = (game.turn + 1) % p;
   b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit');
   navigator.vibrate?.(12); commit();
@@ -406,12 +425,12 @@ function drawResults() {
   $('sheet').innerHTML = `
     <h2>${esc(subject(g))} <span style="color:${f.color}">${f.word}</span></h2>
     <p class="why">${f.why} ${headline(s)}.</p>
-    <div class="facts"><div><div class="num">${hms(elapsed(g))}</div><div>game time</div></div><div><div class="num">${s.n}</div><div>${s.n === 1 ? 'roll' : 'rolls'}, ${diceWord(g)}</div></div><div><div class="num">${s.n ? s.avg.toFixed(1) : '–'}</div><div>average (odds ${(3.5 * g.dice).toFixed(1)})</div></div></div>
+    <div class="facts"><div><div class="num">${hms(elapsed(g))}</div><div>game time</div></div><div><div class="num">${s.n}</div><div>${s.n === 1 ? 'roll' : 'rolls'}, ${diceWord(g)}</div></div><div><div class="num">${s.n ? s.avg.toFixed(1) : '–'}</div><div>average roll (odds ${(3.5 * g.dice).toFixed(1)})</div></div><div><div class="num">${s.turn}</div><div>average turn</div></div></div>
     ${g.players.length ? `<div class="who">${['Everyone', ...g.players].map((p, i) => `<button data-w="${i - 1}" aria-pressed="${i - 1 === who}">${esc(p)}</button>`).join('')}</div>` : ''}
     <div class="legend"><span><i></i>Rolled</span><span><i class="l"></i>Expected</span></div>
     ${chart(s)}
     <p class="read" id="read" aria-live="polite">Tap a bar for details</p>
-    ${g.players.length > 1 ? `<table><caption>By player</caption><tr><th>Player</th><th>Rolls</th><th>Average</th></tr>${g.players.map((p, i) => { const q = stats(g, i); return `<tr><td>${esc(p)}</td><td>${q.n}</td><td>${q.n ? q.avg.toFixed(1) : '–'}</td></tr>`; }).join('')}</table>` : ''}
+    ${g.players.length > 1 ? `<table><caption>By player</caption><tr><th>Player</th><th>Rolls</th><th>Avg roll</th><th>Avg turn</th></tr>${g.players.map((p, i) => { const q = stats(g, i); return `<tr><td>${esc(p)}</td><td>${q.n}</td><td>${q.n ? q.avg.toFixed(1) : '–'}</td><td>${q.turn}</td></tr>`; }).join('')}</table>` : ''}
     <table><caption>Every total</caption><tr><th>Total</th><th>Rolled</th><th>Expected</th><th>Difference</th></tr>
     ${s.rows.map(r => { const d = (r.got - r.exp).toFixed(1); return `<tr><td>${r.t}</td><td>${r.got}</td><td>${r.exp.toFixed(1)}</td><td>${+d > 0 ? '+' + d : +d === 0 ? '0.0' : d.replace('-', '−')}</td></tr>`; }).join('')}</table>`;
   makeImage(g, s);
@@ -456,7 +475,7 @@ async function makeImage(g, s) {
   let y = 225 + lines.length * 50 + 6;
   txt((g.name ? g.name + ', ' : '') + fmtDate(g), 110, y, '36px Cabin', soft);
   y += 95;
-  [[hms(elapsed(g)), 'game time'], [String(s.n), (s.n === 1 ? 'roll' : 'rolls') + ', ' + diceWord(g)], [s.n ? s.avg.toFixed(1) : '–', 'average roll']].forEach(([a, b], i) => { txt(a, 110 + i * 300, y, '60px Bree', ink); txt(b, 110 + i * 300, y + 46, '32px Cabin', soft); });
+  [[hms(elapsed(g)), 'game time'], [String(s.n), (s.n === 1 ? 'roll' : 'rolls') + ', ' + diceWord(g)], [s.n ? s.avg.toFixed(1) : '–', 'average roll'], [s.turn, 'average turn']].forEach(([a, b], i) => { txt(a, 110 + i * 222, y, '56px Bree', ink); txt(b, 110 + i * 222, y + 46, '30px Cabin', soft); });
   y += 125;
   x.fillStyle = '#b8742a'; x.beginPath(); x.roundRect(110, y - 26, 30, 30, 6); x.fill(); txt('Rolled', 154, y, '32px Cabin', ink);
   x.fillStyle = '#1b5a43'; x.fillRect(290, y - 14, 46, 7); txt('Expected', 350, y, '32px Cabin', ink);
