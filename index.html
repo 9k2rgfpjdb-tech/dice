@@ -133,7 +133,12 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 .pick button,.rest button{min-height:44px;padding:0 16px;border-radius:10px;background:var(--ink);color:var(--ivory);font-weight:600}
 .rest{display:flex;flex-wrap:wrap;justify-content:center;gap:0 6px;margin-top:4px}
 .rest button{background:none;color:var(--ink);padding:0 8px}.rest b{font:400 17px Bree,Georgia,serif;margin-right:6px}
+.pick.ties button{background:#fffaf0;color:var(--ink);border:1.5px solid #cdb98c}
+.pick.ties button[aria-pressed=true]{background:var(--brass);border-color:var(--brass)}
+#rank .link{display:block;min-height:44px;margin:0 auto;padding:0 12px;border:0;background:none;color:var(--ink-soft);font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px}
 .verdict{margin-top:16px}
+#rank .ties .link{margin:0}
+#rank:has(>.link)+.verdict{margin-top:2px}
 .legend select{margin-left:auto;max-width:150px;height:36px;padding:0 8px;border-radius:8px;border:1.5px solid #cdb98c;background:#fffaf0;color:var(--ink);font:600 16px Cabin,sans-serif}
 details{margin-top:8px;border-top:1.5px solid #d9c79c}
 summary{min-height:44px;display:flex;align-items:center;justify-content:center;font-weight:700;cursor:pointer;list-style:none}
@@ -524,45 +529,52 @@ function chart(s) {
 const fmtDate = g => new Date(g.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const shortDate = g => new Date(g.start).getFullYear() === new Date().getFullYear() ? new Date(g.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : fmtDate(g);
 const diceWord = g => g.dice === 1 ? '1 die' : g.dice + ' dice';
-function openResults(g) { shown = g; who = -1; more = false; drawResults(); show('results'); }
-// g.order lists players by finishing position, null where nobody is set yet. From it come g.won (first place)
-// and, once everyone is placed, g.place[i], player i's final position. Older games may have ties in g.place.
-let more = false;
-const position = (g, i) => g.order ? g.order.indexOf(i) + 1 : g.place ? g.place[i] : g.won?.includes(i) ? 1 : 0;
-function setOrder(g, order) {
-  g.order = order;
-  if (order[0] != null) g.won = [order[0]]; else delete g.won;
-  if (order.every(p => p != null)) g.place = g.players.map((_, i) => order.indexOf(i) + 1); else delete g.place;
-  save('games', games); drawPodium();
-  const s = stats(g, who); s.fair = fairness(s, g.dice); makeImage(g, s);
+function openResults(g) { shown = g; who = -1; more = tying = false; drawResults(); show('results'); }
+// g.order lists players in finishing order, null where nobody is set yet; g.tied lists players level with the one
+// before them. From those come g.won (everyone in first place) and, once all are placed, g.place[i].
+let more = false, tying = false;
+function positions(order, tied) {
+  const pos = []; order.forEach((p, k) => { if (p != null) pos[p] = k && tied.includes(p) && order[k - 1] != null ? pos[order[k - 1]] : k + 1; });
+  return pos;
 }
-const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th');
-function drawPodium() {
-  const g = shown, box = $('rank'); if (!box) return;
-  const n = g.players.length, at = k => g.players.map((_, i) => i).filter(i => position(g, i) === k), left = g.players.map((_, i) => i).filter(i => !position(g, i));
-  const step = k => { const a = at(k), nm = a.map(i => g.players[i]).join(' + '); return `<button class="p${k}${a.length ? '' : ' empty'}" data-off="${k}" aria-label="${ordinal(k)} place: ${a.length ? esc(nm) + '. Tap to clear' : 'empty'}"><span class="nm">${esc(nm)}</span><span class="st g${k}">${k}</span></button>`; };
-  let next = 1; if (g.order) next = g.order.indexOf(null) + 1; else while (next <= n && at(next).length) next += at(next).length;
-  box.innerHTML = `<div class="podium${n === 2 ? ' two' : ''}">${(n === 2 ? [1, 2] : [2, 1, 3]).map(step).join('')}</div><div class="base"></div>
-    ${n > 3 && g.players.some((_, i) => position(g, i) > 3) ? `<div class="rest">${g.players.map((p, i) => [position(g, i), p]).filter(x => x[0] > 3).sort((a, b) => a[0] - b[0]).map(([k, p]) => `<button data-off="${k}" aria-label="${ordinal(k)} place: ${esc(p)}. Tap to clear"><b>${k}</b>${esc(p)}</button>`).join('')}</div>` : ''}
-    ${left.length ? `<div class="pick"><p>${next === 1 ? 'Tap the winner' : `Who came ${ordinal(next)}?`}</p><div>${left.map(i => `<button data-put="${i}">${esc(g.players[i])}</button>`).join('')}</div></div>` : ''}`;
-}
-// Fill the podium by tapping players in finishing order; tap a step to clear it.
+const position = (g, i) => g.order ? positions(g.order, g.tied || [])[i] || 0 : g.place ? g.place[i] : g.won?.includes(i) ? 1 : 0;
 function currentOrder(g) {
   if (g.order) return [...g.order];
   const o = Array(g.players.length).fill(null);
   g.players.map((_, i) => i).filter(i => position(g, i)).sort((a, b) => position(g, a) - position(g, b)).forEach((i, k) => o[k] = i);
   return o;
 }
+const currentTies = g => { const o = currentOrder(g); return o.filter((p, k) => k && p != null && o[k - 1] != null && position(g, p) === position(g, o[k - 1])); };
+function setOrder(g, order, tied) {
+  g.order = order; g.tied = tied.filter(p => { const k = order.indexOf(p); return k > 0 && order[k - 1] != null; });
+  const pos = positions(order, g.tied), won = g.players.map((_, i) => i).filter(i => pos[i] === 1);
+  if (won.length) g.won = won; else delete g.won;
+  if (order.every(p => p != null)) g.place = pos; else { delete g.place; tying = false; }
+  save('games', games); drawPodium();
+  const s = stats(g, who); s.fair = fairness(s, g.dice); makeImage(g, s);
+}
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th');
+function drawPodium() {
+  const g = shown, box = $('rank'); if (!box) return;
+  const n = g.players.length, order = currentOrder(g), ties = currentTies(g), name = p => esc(g.players[p]);
+  // Tied players stand on equal steps: same height, same colour, same number.
+  const step = k => { const p = order[k - 1], at = p == null ? k : position(g, p); return `<button class="p${at}${p == null ? ' empty' : ''}"${p == null ? ' disabled' : ` data-off="${p}"`} aria-label="${ordinal(at)} place: ${p == null ? 'empty' : name(p) + '. Tap to clear'}"><span class="nm">${p == null ? '' : name(p)}</span><span class="st g${at}">${at}</span></button>`; };
+  const left = g.players.map((_, i) => i).filter(i => !order.includes(i)), next = order.indexOf(null) + 1, rest = order.slice(3).filter(p => p != null);
+  box.innerHTML = `<div class="podium${n === 2 ? ' two' : ''}">${(n === 2 ? [1, 2] : [2, 1, 3]).map(step).join('')}</div><div class="base"></div>
+    ${rest.length ? `<div class="rest">${rest.map(p => `<button data-off="${p}" aria-label="${ordinal(position(g, p))} place: ${name(p)}. Tap to clear"><b>${position(g, p)}</b>${name(p)}</button>`).join('')}</div>` : ''}
+    ${left.length ? `<div class="pick"><p>${next === 1 ? 'Tap the winner' : `Who came ${ordinal(next)}?`}</p><div>${left.map(i => `<button data-put="${i}">${name(i)}</button>`).join('')}</div></div>`
+      : tying ? `<div class="pick ties"><p>Tap who tied</p><div>${order.slice(1).map((p, k) => `<button data-tie="${p}" aria-pressed="${ties.includes(p)}">${name(order[k])} = ${name(p)}</button>`).join('')}<button class="link" data-ties>Done</button></div></div>`
+      : `<button class="link" data-ties>${ties.length ? 'Change ties' : 'Was there a tie?'}</button>`}`;
+}
+// Fill the podium by tapping players in finishing order; tap a step to clear it.
 function put(i) {
-  const o = currentOrder(shown); o[o.indexOf(null)] = i;
+  const o = currentOrder(shown), t = currentTies(shown); o[o.indexOf(null)] = i;
   const rest = shown.players.map((_, k) => k).filter(k => !o.includes(k));
   if (rest.length === 1) o[o.indexOf(null)] = rest[0]; // only one player left, so their place is known
-  setOrder(shown, o);
+  setOrder(shown, o, t);
 }
-function takeOff(k) {
-  const gone = shown.players.map((_, i) => i).filter(i => position(shown, i) === k); if (!gone.length) return;
-  setOrder(shown, currentOrder(shown).map(p => gone.includes(p) ? null : p));
-}
+const takeOff = i => { const t = currentTies(shown); setOrder(shown, currentOrder(shown).map(p => p === i ? null : p), t.filter(p => p !== i)); };
+const toggleTie = i => { const t = currentTies(shown); setOrder(shown, currentOrder(shown), t.includes(i) ? t.filter(p => p !== i) : [...t, i]); };
 function drawResults() {
   const g = shown, s = stats(g, who), f = s.fair = fairness(s, g.dice);
   $('rtitle').textContent = fmtDate(g); $('rname').value = g.name || '';
@@ -588,6 +600,8 @@ $('sheet').onclick = e => {
   const add = e.target.closest('[data-put]'), off = e.target.closest('[data-off]'), b = e.target.closest('rect[data-i]');
   if (add) put(+add.dataset.put);
   if (off) takeOff(+off.dataset.off);
+  const tie = e.target.closest('[data-tie]'); if (tie) toggleTie(+tie.dataset.tie);
+  if (e.target.closest('[data-ties]')) { tying = !tying; drawPodium(); }
   if (b) pick($('sheet'), stats(shown, who), +b.dataset.i);
 };
 $('sheet').addEventListener('change', e => { if (e.target.id === 'pickwho') { who = +e.target.value; drawResults(); } });
