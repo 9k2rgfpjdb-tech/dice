@@ -1,5 +1,5 @@
 // Works offline: serve from cache, refresh the cache in the background.
-const CACHE = 'dice-tracker-v5';
+const CACHE = 'dice-tracker-v6';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'bree.woff2', 'cabin.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
