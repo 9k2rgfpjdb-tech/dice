@@ -58,6 +58,8 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 .addrow input::placeholder{color:#8fae9d}
 .names{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .names button{min-height:44px;padding:0 12px 0 14px;border-radius:10px;background:var(--ivory);color:var(--ink);font-weight:600}
+.names:empty{display:none}
+#known button{background:none;color:var(--on-felt);border:1.5px dashed var(--felt-line)}
 .names span{margin-left:8px;color:var(--ink-soft)}
 .push{margin-top:auto;display:grid;gap:14px}
 
@@ -100,7 +102,8 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 .recent p span{margin-right:10px;font-size:18px}
 
 /* Results */
-#results,#history{gap:16px}
+#results,#history,#alltime{gap:16px}
+#hstats,#which{flex:none}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
 .bar h1{font-size:28px}
 .title{flex:1;min-width:0}
@@ -114,6 +117,17 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 .who{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px}
 .who button{flex:none;min-height:44px;padding:0 14px;border-radius:10px;font-weight:600;border:1.5px solid #cdb98c}
 .who button[aria-pressed=true]{background:var(--ink);color:var(--ivory);border-color:var(--ink)}
+.won{margin:0 -16px 18px;padding:0 16px 16px;border-bottom:1.5px solid #d9c79c}
+.won h2{margin-bottom:10px}
+.won div{display:flex;flex-wrap:wrap;gap:8px}
+.won button{min-height:44px;padding:0 14px;border-radius:10px;font-weight:600;border:1.5px solid #cdb98c}
+.won button[aria-pressed=true]{background:var(--brass);border-color:var(--brass);box-shadow:0 3px 0 var(--brass-edge)}
+.won p{margin-top:10px;font-size:15px;color:var(--ink-soft)}
+.board td{padding:10px 4px}.board .lead td{background:#edd9a3}
+.board td:nth-child(2){font:400 20px Bree,Georgia,serif}
+.sheet .note{margin-top:10px;font-size:15px;color:var(--ink-soft)}
+.sheet h2+.facts{margin-top:10px}.sheet .facts:first-child{margin-top:0;border-top:0;padding-top:0}
+.sheet h2.sec{margin:24px 0 6px}
 .legend{display:flex;gap:18px;font-size:15px;margin-bottom:4px}
 .legend span{display:flex;align-items:center;gap:7px}
 .legend i{width:14px;height:14px;border-radius:3px;background:var(--bar)}.legend i.l{height:3px;width:20px;background:var(--line)}
@@ -162,10 +176,11 @@ dialog .quiet:active{background:#e6d7b0}
       <button class="quiet">Add</button>
     </form>
     <div class="names" id="names"></div>
+    <div class="names" id="known"></div>
   </div>
   <div class="push">
     <button class="main" id="start">Start game</button>
-    <button class="quiet" id="tohistory">Past games</button>
+    <div class="pair" id="more"><button class="quiet" id="tohistory">Past games</button><button class="quiet" id="tostats">All-time stats</button></div>
   </div>
 </section>
 
@@ -194,7 +209,14 @@ dialog .quiet:active{background:#e6d7b0}
 
 <section class="screen scroll" id="history">
   <div class="bar"><h1>Past games</h1><button class="quiet" id="hback">New game</button></div>
+  <button class="quiet" id="hstats">All-time stats</button>
   <div id="list" style="display:contents"></div>
+</section>
+
+<section class="screen scroll" id="alltime">
+  <div class="bar"><h1>All-time stats</h1><button class="quiet" id="sback">Past games</button></div>
+  <div class="turns" id="which"></div>
+  <div class="sheet" id="allsheet"></div>
 </section>
 
 <dialog id="ask"><h2 id="askh"></h2><p id="askp"></p><button class="main" id="asky"></button><button class="quiet" id="askn"></button></dialog>
@@ -205,6 +227,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('dt.' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('dt.' + k, JSON.stringify(v)); } catch {} };
+const key = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); // Álvaro = alvaro
+const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+const winners = g => (g.won || []).map(i => g.players[i]);
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 
 /* ---------- Odds and stats ---------- */
@@ -229,7 +254,9 @@ function turns(g) {
   const out = [];
   g.rolls.forEach((r, i) => {
     if (r.a == null) return;
-    const prev = g.rolls[i - 1], next = g.rolls[i + 1], ms = Math.max(0, (next ? next.a : elapsed(g)) - r.a);
+    const prev = g.rolls[i - 1], next = g.rolls[i + 1];
+    if (next && next.a == null) return;
+    const ms = Math.max(0, (next ? next.a : elapsed(g)) - r.a);
     if (g.players.length > 1 && prev && prev.a != null && prev.p === r.p) out[out.length - 1].ms += ms; else out.push({ p: r.p, ms });
   });
   return out;
@@ -249,25 +276,28 @@ function headline(s) {
   return `${top.t} came up ${plural(top.got, 'time')}, about ${Math.abs(d)} ${d > 0 ? 'more' : 'fewer'} than expected`;
 }
 
-// How unusual is this set of rolls? Compare its distance from the odds (G statistic) with
-// thousands of simulated games of the same length. Seeded, so a game always gets the same answer.
-const LEVELS = [[.7, 'very fair', '#1f6b4a'], [.2, 'fair', '#1f6b4a'], [.05, 'slightly unfair', '#8f5500'], [.01, 'unfair', '#b5402b'], [-1, 'very unfair', '#8e1b1b']];
-function fairness(s, dice) {
-  if (s.n < 10) return { word: 'too short to judge', color: '#6d5640', why: 'It takes at least 10 rolls to tell.' };
-  const k = s.rows.length, e = s.rows.map(r => r.exp), log = Array.from({ length: s.n + 1 }, (_, i) => i ? i * Math.log(i) : 0), le = e.map(Math.log);
-  const G = c => { let g = 0; for (let i = 0; i < k; i++) g += log[c[i]] - c[i] * le[i]; return g; };
-  const real = G(s.rows.map(r => r.got)) - 1e-9, sims = s.n > 400 ? 1500 : 4000, c = new Uint32Array(k);
+// Fairness = how many rolls sit away from the expected line (the gaps you see in the chart), compared with
+// simulated fair games of exactly the same length and dice. Seeded, so a game always gets the same answer.
+const LEVELS = [[.75, 'very fair', '#1f6b4a'], [.3, 'fair', '#1f6b4a'], [.1, 'slightly unfair', '#8f5500'], [.02, 'unfair', '#b5402b'], [-1, 'very unfair', '#8e1b1b']];
+const MIN_ROLLS = 20;
+function fairness(s, dice, thing = 'game') {
+  if (s.n < MIN_ROLLS) return { word: 'too short to judge', color: '#6d5640', why: `Below ${MIN_ROLLS} rolls, luck hides everything else.` };
+  const k = s.rows.length, e = s.rows.map(r => r.exp);
+  const gap = c => { let g = 0; for (let i = 0; i < k; i++) if (c[i] > e[i]) g += c[i] - e[i]; return g; };
+  const real = gap(s.rows.map(r => r.got)), sims = s.n > 4000 ? 1000 : s.n > 400 ? 1500 : 4000, c = new Uint32Array(k), all = new Float64Array(sims);
   let seed = 20261225, hits = 0;
   const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   for (let j = 0; j < sims; j++) {
     c.fill(0);
     for (let i = 0; i < s.n; i++) { let t = 0; for (let d = 0; d < dice; d++) t += rnd() * 6 | 0; c[t]++; }
-    if (G(c) >= real) hits++;
+    all[j] = gap(c); if (all[j] >= real - 1e-9) hits++;
   }
   const p = (hits + 1) / (sims + 1), [, word, color] = LEVELS.find(l => p >= l[0]);
-  const why = p >= .95 ? 'Almost every game with fair dice is more uneven than this.' : p >= .2 ? `${Math.round(p * 100)}% of games with fair dice are at least this uneven.`
-    : p < .002 ? 'Fewer than 1 in 500 games with fair dice are this uneven.' : `Only about 1 in ${Math.round(1 / p)} games with fair dice is this uneven.`;
-  return { p, word, color, why };
+  const off = Math.round(real), usual = Math.round(all.sort()[sims >> 1]);
+  const count = `${off} of ${s.n} rolls ${off === 1 ? 'was' : 'were'} off the expected line. ` + (off === usual ? 'That is the usual number for this many rolls.' : `With fair dice, about ${usual} is normal for this many rolls.`);
+  const rare = p < .0021 ? `Fewer than 1 in 500 ${thing}s are this uneven` : `Only about 1 in ${Math.round(1 / p)} ${thing}s is this uneven`;
+  const tail = p >= .1 ? '' : p >= .02 ? ` ${rare}.` : ` ${rare}. If it keeps happening, check the dice.`;
+  return { p, off, usual, word, color, why: count + tail };
 }
 const subject = g => who < 0 ? 'This game was' : `${g.players[who]}’s dice were`;
 
@@ -308,14 +338,19 @@ function drawSetup() {
   $('dice').innerHTML = [1, 2, 3, 4, 5, 6].map(n => `<button class="die ${n <= setup.dice ? 'lit' : ''}" data-n="${n}" aria-label="${plural(n, 'dice').replace('dices', 'dice').replace('1 dice', '1 die')}" aria-pressed="${n === setup.dice}">${face(n)}</button>`).join('');
   $('dicehint').textContent = `${setup.dice === 1 ? '1 die' : setup.dice + ' dice'}, totals from ${setup.dice} to ${setup.dice * 6}`;
   $('names').innerHTML = setup.players.map((p, i) => `<button data-i="${i}" aria-label="Remove ${esc(p)}">${esc(p)}<span aria-hidden="true">×</span></button>`).join('');
-  $('tohistory').hidden = !games.length;
+  $('more').style.display = games.length ? '' : 'none';
+  // Offer names from past games, so the same person always counts as one player.
+  const have = new Set(setup.players.map(key)), seen = [];
+  games.forEach(g => g.players.forEach(p => { if (!have.has(key(p))) { have.add(key(p)); seen.push(p); } }));
+  $('known').innerHTML = seen.slice(0, 6).map(p => `<button data-p="${esc(p)}" aria-label="Add ${esc(p)}">+ ${esc(p)}</button>`).join('');
   save('setup', setup);
 }
 $('dice').onclick = e => { const b = e.target.closest('button'); if (b) { setup.dice = +b.dataset.n; drawSetup(); } };
 $('names').onclick = e => { const b = e.target.closest('button'); if (b) { setup.players.splice(+b.dataset.i, 1); drawSetup(); } };
+$('known').onclick = e => { const b = e.target.closest('button'); if (b && setup.players.length < 10) { setup.players.push(b.dataset.p); drawSetup(); } };
 function addName() {
   const v = $('pname').value.trim();
-  if (v && setup.players.length < 10 && !setup.players.includes(v)) setup.players.push(v);
+  if (v && setup.players.length < 10 && !setup.players.some(p => key(p) === key(v))) setup.players.push(v);
   $('pname').value = ''; drawSetup();
 }
 $('addform').onsubmit = e => { e.preventDefault(); addName(); };
@@ -326,7 +361,7 @@ $('start').onclick = () => {
   save('game', game); openGame();
 };
 $('gname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
-$('tohistory').onclick = openHistory;
+$('tohistory').onclick = openHistory; $('tostats').onclick = $('hstats').onclick = () => openStats(); $('sback').onclick = openHistory;
 function openSetup() { drawSetup(); show('setup'); }
 
 /* ---------- Game ---------- */
@@ -417,34 +452,40 @@ function chart(s) {
 
 /* ---------- Results ---------- */
 const fmtDate = g => new Date(g.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const shortDate = g => new Date(g.start).getFullYear() === new Date().getFullYear() ? new Date(g.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : fmtDate(g);
 const diceWord = g => g.dice === 1 ? '1 die' : g.dice + ' dice';
 function openResults(g) { shown = g; who = -1; drawResults(); show('results'); }
 function drawResults() {
   const g = shown, s = stats(g, who), f = s.fair = fairness(s, g.dice);
   $('rtitle').textContent = fmtDate(g); $('rname').value = g.name || '';
+  const won = g.won || [];
   $('sheet').innerHTML = `
+    ${g.players.length ? `<div class="won"><h2>${won.length ? esc(list(winners(g))) + ' won' : 'Who won?'}</h2><div>${g.players.map((p, i) => `<button data-won="${i}" aria-pressed="${won.includes(i)}">${esc(p)}</button>`).join('')}</div>${won.length ? '' : '<p>Tap more than one for a tie or a team.</p>'}</div>` : ''}
     <h2>${esc(subject(g))} <span style="color:${f.color}">${f.word}</span></h2>
-    <p class="why">${f.why} ${headline(s)}.</p>
+    <p class="why">${f.why}</p>
+    <p class="why">${headline(s)}.</p>
     <div class="facts"><div><div class="num">${hms(elapsed(g))}</div><div>game time</div></div><div><div class="num">${s.n}</div><div>${s.n === 1 ? 'roll' : 'rolls'}, ${diceWord(g)}</div></div><div><div class="num">${s.n ? s.avg.toFixed(1) : '–'}</div><div>average roll (odds ${(3.5 * g.dice).toFixed(1)})</div></div><div><div class="num">${s.turn}</div><div>average turn</div></div></div>
     ${g.players.length ? `<div class="who">${['Everyone', ...g.players].map((p, i) => `<button data-w="${i - 1}" aria-pressed="${i - 1 === who}">${esc(p)}</button>`).join('')}</div>` : ''}
     <div class="legend"><span><i></i>Rolled</span><span><i class="l"></i>Expected</span></div>
     ${chart(s)}
-    <p class="read" id="read" aria-live="polite">Tap a bar for details</p>
+    <p class="read" aria-live="polite">Tap a bar for details</p>
     ${g.players.length > 1 ? `<table><caption>By player</caption><tr><th>Player</th><th>Rolls</th><th>Avg roll</th><th>Avg turn</th></tr>${g.players.map((p, i) => { const q = stats(g, i); return `<tr><td>${esc(p)}</td><td>${q.n}</td><td>${q.n ? q.avg.toFixed(1) : '–'}</td><td>${q.turn}</td></tr>`; }).join('')}</table>` : ''}
     <table><caption>Every total</caption><tr><th>Total</th><th>Rolled</th><th>Expected</th><th>Difference</th></tr>
     ${s.rows.map(r => { const d = (r.got - r.exp).toFixed(1); return `<tr><td>${r.t}</td><td>${r.got}</td><td>${r.exp.toFixed(1)}</td><td>${+d > 0 ? '+' + d : +d === 0 ? '0.0' : d.replace('-', '−')}</td></tr>`; }).join('')}</table>`;
   makeImage(g, s);
 }
 $('sheet').onclick = e => {
+  const v = e.target.closest('[data-won]');
+  if (v) { const i = +v.dataset.won, a = shown.won || []; shown.won = a.includes(i) ? a.filter(x => x !== i) : [...a, i].sort((x, y) => x - y); save('games', games); drawResults(); return; }
   const w = e.target.closest('[data-w]'), b = e.target.closest('rect[data-i]');
   if (w) { const x = $('sheet').querySelector('.who').scrollLeft; who = +w.dataset.w; drawResults(); $('sheet').querySelector('.who').scrollLeft = x; }
-  if (b) pick(+b.dataset.i);
+  if (b) pick($('sheet'), stats(shown, who), +b.dataset.i);
 };
-$('sheet').addEventListener('pointerover', e => { const b = e.target.closest?.('rect[data-i]'); if (b && e.pointerType === 'mouse') pick(+b.dataset.i); });
-function pick(i) {
-  const r = stats(shown, who).rows[i];
-  $('sheet').querySelectorAll('rect[data-i]').forEach((x, k) => x.setAttribute('fill', k === i ? '#33200f1c' : 'transparent'));
-  $('read').textContent = `${r.t}: rolled ${plural(r.got, 'time')}, expected ${r.exp.toFixed(1)}`;
+$('sheet').addEventListener('pointerover', e => { const b = e.target.closest?.('rect[data-i]'); if (b && e.pointerType === 'mouse') pick($('sheet'), stats(shown, who), +b.dataset.i); });
+function pick(el, s, i) {
+  const r = s.rows[i];
+  el.querySelectorAll('rect[data-i]').forEach((x, k) => x.setAttribute('fill', k === i ? '#33200f1c' : 'transparent'));
+  el.querySelector('.read').textContent = `${r.t}: rolled ${plural(r.got, 'time')}, expected ${r.exp.toFixed(1)}`;
 }
 $('rname').oninput = e => { shown.name = e.target.value.trim(); save('games', games); };
 $('rname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
@@ -473,7 +514,9 @@ async function makeImage(g, s) {
   x.font = '38px Cabin'; const lines = ['']; headline(s).split(' ').forEach(w => { const l = lines[lines.length - 1]; if (l && x.measureText(l + ' ' + w).width > 860) lines.push(w); else lines[lines.length - 1] = (l ? l + ' ' : '') + w; });
   lines.forEach((l, i) => txt(l, 110, 225 + i * 50, '38px Cabin', ink));
   let y = 225 + lines.length * 50 + 6;
-  txt((g.name ? g.name + ', ' : '') + fmtDate(g), 110, y, '36px Cabin', soft);
+  const line2 = (g.name ? g.name + ', ' : '') + fmtDate(g) + (g.won?.length ? '. Won by ' + list(winners(g)) : ''); let ls = 36;
+  do { x.font = `${ls}px Cabin`; } while (x.measureText(line2).width > 860 && ls > 20 && --ls);
+  txt(line2, 110, y, `${ls}px Cabin`, soft);
   y += 95;
   [[hms(elapsed(g)), 'game time'], [String(s.n), (s.n === 1 ? 'roll' : 'rolls') + ', ' + diceWord(g)], [s.n ? s.avg.toFixed(1) : '–', 'average roll'], [s.turn, 'average turn']].forEach(([a, b], i) => { txt(a, 110 + i * 222, y, '56px Bree', ink); txt(b, 110 + i * 222, y + 46, '30px Cabin', soft); });
   y += 125;
@@ -497,14 +540,60 @@ function openHistory() {
   $('list').innerHTML = games.map((g, i) => {
     const s = stats(g), mx = Math.max(...s.rows.map(r => r.got)), w = 84 / s.rows.length;
     return `<button class="past" data-i="${i}"><svg viewBox="0 0 84 44" aria-hidden="true">${s.rows.map((r, k) => `<rect x="${k * w}" width="${w * .75}" y="${44 - 42 * r.got / mx}" height="${42 * r.got / mx}" fill="#b8742a"/>`).join('')}</svg>
-      <div><div class="num">${g.name ? esc(g.name) : fmtDate(g)}</div><p>${g.name ? fmtDate(g) + ', ' : ''}${diceWord(g)}, ${plural(s.n, 'roll')}, ${hms(elapsed(g))}</p>${g.players.length ? `<p>${g.players.map(esc).join(', ')}</p>` : ''}</div></button>`;
+      <div><div class="num">${g.name ? esc(g.name) : fmtDate(g)}</div><p>${g.name ? shortDate(g) + ', ' : ''}${diceWord(g)}, ${plural(s.n, 'roll')}, ${hms(elapsed(g))}</p>${g.players.length ? `<p>${g.won?.length ? `<b>${esc(list(winners(g)))} won</b>${g.won.length < g.players.length ? ', with ' + esc(g.players.filter((_, i) => !g.won.includes(i)).join(', ')) : ''}` : esc(g.players.join(', '))}</p>` : ''}</div></button>`;
   }).join('') || '<p class="hint">Finished games will show up here.</p>';
+  $('hstats').style.display = games.length ? '' : 'none';
   show('history');
 }
 $('list').onclick = e => { const b = e.target.closest('.past'); if (b) openResults(games[+b.dataset.i]); };
 $('hback').onclick = openSetup;
 
+/* ---------- All-time stats ---------- */
+let which = '', dice = 0;
+function openStats() { which = ''; dice = 0; drawStats(); show('alltime'); }
+function leaderboard(gs) {
+  const m = new Map();
+  gs.forEach(g => { const ts = turns(g); g.players.forEach((p, i) => {
+    const k = key(p); if (!m.has(k)) m.set(k, { name: p, wins: 0, played: 0, decided: 0, ms: 0, turns: 0 }); // newest game first, so newest spelling
+    const o = m.get(k); o.played++;
+    if (g.won?.length) { o.decided++; if (g.won.includes(i)) o.wins++; }
+    ts.forEach(t => { if (t.p === i) { o.ms += t.ms; o.turns++; } });
+  }); });
+  return [...m.values()].map(o => ({ ...o, rate: o.decided ? o.wins / o.decided : -1 })).sort((a, b) => b.wins - a.wins || b.rate - a.rate || b.played - a.played || a.name.localeCompare(b.name));
+}
+const pool = (gs, d) => stats({ dice: d, players: [], rolls: gs.filter(g => g.dice === d).flatMap(g => g.rolls.map(r => ({ t: r.t, p: -1 }))) });
+const chosen = () => games.filter(g => !which || key(g.name || '') === which);
+function longSpan(ms) { const m = Math.round(ms / 60000), h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : m + ' min'; }
+function drawStats() {
+  const names = new Map(); games.forEach(g => { if (g.name && !names.has(key(g.name))) names.set(key(g.name), g.name); });
+  $('which').style.display = names.size && (names.size > 1 || games.some(g => !g.name)) ? '' : 'none';
+  $('which').innerHTML = [['', 'All games'], ...names].map(([k, n]) => `<button data-k="${esc(k)}" aria-pressed="${k === which}">${esc(n)}</button>`).join('');
+  const gs = chosen(), board = leaderboard(gs), kinds = [...new Set(gs.map(g => g.dice))].sort(), open = gs.filter(g => g.players.length && !g.won?.length).length;
+  const count = d => gs.reduce((a, g) => a + (g.dice === d ? g.rolls.length : 0), 0);
+  if (!kinds.includes(dice)) dice = kinds.reduce((a, d) => count(d) > count(a) ? d : a, kinds[0]);
+  let top = null; gs.forEach(g => turns(g).forEach(t => { if (!top || t.ms > top.ms) top = { ms: t.ms, name: t.p >= 0 ? g.players[t.p] : '' }; }));
+  const s = pool(gs, dice), f = fairness(s, dice, 'set'), lead = board.length && board[0].wins;
+  $('allsheet').innerHTML = `
+    <div class="facts"><div><div class="num">${gs.length}</div><div>${gs.length === 1 ? 'game' : 'games'} played</div></div><div><div class="num">${longSpan(gs.reduce((a, g) => a + elapsed(g), 0))}</div><div>total game time</div></div><div><div class="num">${gs.reduce((a, g) => a + g.rolls.length, 0)}</div><div>rolls</div></div><div><div class="num">${top ? hms(top.ms) : '–'}</div><div>longest turn${top && top.name ? ', ' + esc(top.name) : ''}</div></div></div>
+    <h2>Leaderboard</h2>
+    ${board.length ? `<table class="board"><tr><th>Player</th><th>Wins</th><th>Games</th><th>Win rate</th><th>Avg turn</th></tr>${board.map(o => `<tr${lead && o.wins === lead ? ' class="lead"' : ''}><td>${esc(o.name)}</td><td>${o.wins}</td><td>${o.played}</td><td>${o.decided ? Math.round(o.rate * 100) + '%' : '–'}</td><td>${o.turns ? hms(Math.round(o.ms / o.turns / 1000) * 1000) : '–'}</td></tr>`).join('')}</table>
+    ${open ? `<p class="note">${open === 1 ? '1 game has' : open + ' games have'} no winner marked, so win rates leave ${open === 1 ? 'it' : 'them'} out. Open a past game to add one.</p>` : ''}` : '<p class="note">Add player names when you start a game to see who wins most.</p>'}
+    <h2 class="sec">All rolls with ${dice === 1 ? '1 die' : dice + ' dice'}: <span style="color:${f.color}">${f.word}</span></h2>
+    ${kinds.length > 1 ? `<div class="who" style="margin-top:12px">${kinds.map(d => `<button data-d="${d}" aria-pressed="${d === dice}">${d === 1 ? '1 die' : d + ' dice'}</button>`).join('')}</div>` : ''}
+    <p class="note" style="margin:0 0 14px">${plural(s.n, 'roll')}, average ${s.avg.toFixed(1)} (odds ${(3.5 * dice).toFixed(1)}). ${f.why}</p>
+    <div class="legend"><span><i></i>Rolled</span><span><i class="l"></i>Expected</span></div>
+    ${chart(s).replace(' The table below has every value.', '')}
+    <p class="read" aria-live="polite">Tap a bar for details</p>`;
+}
+$('which').onclick = e => { const b = e.target.closest('button'); if (b) { const x = $('which').scrollLeft; which = b.dataset.k; drawStats(); $('which').scrollLeft = x; } };
+$('allsheet').onclick = e => {
+  const d = e.target.closest('[data-d]'), b = e.target.closest('rect[data-i]');
+  if (d) { dice = +d.dataset.d; drawStats(); }
+  if (b) pick($('allsheet'), pool(chosen(), dice), +b.dataset.i);
+};
+
 /* ---------- Go ---------- */
+navigator.storage?.persist?.().catch(() => {});
 game ? openGame() : openSetup();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // When a new version arrives, switch to it at once, unless someone is mid-game or typing.
